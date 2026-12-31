@@ -377,6 +377,10 @@ button {
   padding: calc(82px + var(--safe-top)) 14px calc(var(--nav-height) + var(--safe-bottom) + 28px);
 }
 
+.app-shell.has-demo-banner .scroll-view {
+  padding-top: calc(130px + var(--safe-top));
+}
+
 .view-container {
   max-width: 680px;
   margin: 0 auto;

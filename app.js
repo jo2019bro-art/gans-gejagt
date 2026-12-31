@@ -359,6 +359,7 @@
     if (!isSupabaseConfigured()) {
       state.isDemoMode = true;
       dom.demoBanner.classList.remove('hidden');
+      document.getElementById('app').classList.add('has-demo-banner');
       return;
     }
 
@@ -1749,6 +1750,7 @@
     // Demo Banner schließen
     dom.btnDismissDemo.addEventListener('click', () => {
       dom.demoBanner.classList.add('hidden');
+      document.getElementById('app').classList.remove('has-demo-banner');
     });
 
     // Filter Chips
