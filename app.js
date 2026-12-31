@@ -14,11 +14,15 @@
     bucket: 'goose-photos',
   };
 
+  // Optional: Kostenloser CARTO API Key (https://carto.com/basemaps/apikey) fuer
+  // CartoDB Positron. Ohne Key wird automatisch ein heller, entsaettigter OSM-Layer genutzt.
+  const CARTO_API_KEY = '';
   const MAP_DEFAULT_CENTER = [50.795, 7.21]; // Siegburg / Hennef
   const MAP_DEFAULT_ZOOM = 13;
 
   const IMAGE_MAX_PX = 1000;
   const IMAGE_JPEG_QUALITY = 0.75;
+  const LOCAL_STORAGE_KEY = 'gans_gejagt_local_store_v1';
 
   const POINTS = {
     PLAIN_DISCOVER: 2,
@@ -192,6 +196,7 @@
     newLocCoords: document.getElementById('new-loc-coords'),
     btnUseLiveGps: document.getElementById('btn-use-live-gps'),
     btnPickOnMap: document.getElementById('btn-pick-on-map'),
+    newPhotoDropzone: document.getElementById('new-photo-dropzone'),
     newGoosePhoto: document.getElementById('new-goose-photo'),
     newPhotoPlaceholder: document.getElementById('new-photo-placeholder'),
     newPhotoPreviewWrap: document.getElementById('new-photo-preview-wrap'),
@@ -353,6 +358,85 @@
   }
 
   // --------------------------------------------------------------------------
+  // 4b. Lokaler Testmodus-Speicher (localStorage Fallback ohne Supabase)
+  // --------------------------------------------------------------------------
+  function createInitialLocalStore() {
+    return {
+      users: [],
+      sessionUserId: null,
+      profiles: DEMO_PROFILES.map((p) => ({ ...p })),
+      geese: DEMO_GEESE.map((g) => ({ ...g })),
+      sightings: DEMO_SIGHTINGS.map((s) => ({ ...s })),
+    };
+  }
+
+  function loadLocalStore() {
+    try {
+      const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (!raw) {
+        const fresh = createInitialLocalStore();
+        window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
+        return fresh;
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        sessionUserId: parsed.sessionUserId || null,
+        profiles: Array.isArray(parsed.profiles) ? parsed.profiles : DEMO_PROFILES.map((p) => ({ ...p })),
+        geese: Array.isArray(parsed.geese) ? parsed.geese : DEMO_GEESE.map((g) => ({ ...g })),
+        sightings: Array.isArray(parsed.sightings) ? parsed.sightings : DEMO_SIGHTINGS.map((s) => ({ ...s })),
+      };
+    } catch {
+      return createInitialLocalStore();
+    }
+  }
+
+  function saveLocalStore(store) {
+    try {
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(store));
+    } catch (err) {
+      if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+        throw new Error(
+          'Lokaler Browser-Speicher ist voll. Bitte lösche eine ältere Test-Gans oder wähle ein kleineres Foto.'
+        );
+      }
+      throw new Error('Lokale Daten konnten nicht im Browser gespeichert werden.');
+    }
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Foto konnte nicht als Data-URL gelesen werden.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function restoreLocalSession() {
+    const store = loadLocalStore();
+    if (!store.sessionUserId) {
+      state.user = null;
+      state.profile = null;
+      return;
+    }
+    const foundUser = store.users.find((u) => u.id === store.sessionUserId);
+    if (!foundUser) {
+      store.sessionUserId = null;
+      saveLocalStore(store);
+      state.user = null;
+      state.profile = null;
+      return;
+    }
+    state.user = {
+      id: foundUser.id,
+      email: foundUser.email,
+      user_metadata: { username: foundUser.username },
+    };
+    state.profile = { id: foundUser.id, username: foundUser.username };
+  }
+
+  // --------------------------------------------------------------------------
   // 5. Supabase Initialisierung & Auth
   // --------------------------------------------------------------------------
   function initSupabase() {
@@ -422,14 +506,6 @@
   }
 
   function requireLoggedIn(actionDescription) {
-    if (state.isDemoMode) {
-      showToast(
-        'Bitte trage zuerst deine Supabase Project URL & Anon Key in app.js ein, um dich anzumelden und Gänse zu speichern.',
-        'warning',
-        5500
-      );
-      return false;
-    }
     if (!state.user) {
       showToast(`Bitte melde dich an, um ${actionDescription}.`, 'info');
       openAuthModal('login');
@@ -465,11 +541,6 @@
   async function handleAuthSubmit(event) {
     event.preventDefault();
 
-    if (state.isDemoMode) {
-      showToast('Supabase URL und Anon Key müssen zuerst in app.js eingetragen werden.', 'warning');
-      return;
-    }
-
     const email = dom.authEmail.value.trim();
     const password = dom.authPassword.value;
     const username = dom.authUsername.value.trim();
@@ -494,6 +565,63 @@
     );
 
     try {
+      if (state.isDemoMode) {
+        const store = loadLocalStore();
+        const normalizedEmail = email.toLowerCase();
+
+        if (state.authMode === 'signup') {
+          if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+            throw new Error('Diese E-Mail-Adresse ist bereits registriert.');
+          }
+          if (store.profiles.some((p) => p.username.toLowerCase() === username.toLowerCase())) {
+            throw new Error('Dieser Username ist leider schon vergeben.');
+          }
+
+          const newUser = {
+            id: `local-u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            email: normalizedEmail,
+            password,
+            username,
+            created_at: new Date().toISOString(),
+          };
+          store.users.push(newUser);
+          store.profiles.push({ id: newUser.id, username: newUser.username });
+          store.sessionUserId = newUser.id;
+          saveLocalStore(store);
+
+          state.user = {
+            id: newUser.id,
+            email: newUser.email,
+            user_metadata: { username: newUser.username },
+          };
+          state.profile = { id: newUser.id, username: newUser.username };
+          await loadAllData(false);
+          closeModal(dom.modalAuth);
+          showToast(`Willkommen auf der Jagd, @${newUser.username}!`, 'success');
+        } else {
+          const matchedUser = store.users.find(
+            (u) => u.email.toLowerCase() === normalizedEmail && u.password === password
+          );
+          if (!matchedUser) {
+            throw new Error('E-Mail oder Passwort ist falsch.');
+          }
+
+          store.sessionUserId = matchedUser.id;
+          saveLocalStore(store);
+
+          state.user = {
+            id: matchedUser.id,
+            email: matchedUser.email,
+            user_metadata: { username: matchedUser.username },
+          };
+          state.profile = { id: matchedUser.id, username: matchedUser.username };
+          await loadAllData(false);
+          closeModal(dom.modalAuth);
+          showToast(`Willkommen zurück, @${matchedUser.username}!`, 'success');
+        }
+        return;
+      }
+
       if (state.authMode === 'signup') {
         const { data, error } = await state.supabase.auth.signUp({
           email,
@@ -544,6 +672,20 @@
   }
 
   async function handleLogout() {
+    if (state.isDemoMode) {
+      const store = loadLocalStore();
+      store.sessionUserId = null;
+      saveLocalStore(store);
+      state.user = null;
+      state.profile = null;
+      updateAuthUI();
+      renderMarkers();
+      renderLeaderboard();
+      renderProfileView();
+      showToast('Erfolgreich abgemeldet.', 'info');
+      return;
+    }
+
     if (!state.supabase) return;
     try {
       const { error } = await state.supabase.auth.signOut();
@@ -594,9 +736,10 @@
 
     try {
       if (state.isDemoMode) {
-        state.profilesById = new Map(DEMO_PROFILES.map((p) => [p.id, p]));
-        state.geese = [...DEMO_GEESE];
-        state.sightings = [...DEMO_SIGHTINGS];
+        const store = loadLocalStore();
+        state.profilesById = new Map(store.profiles.map((p) => [p.id, p]));
+        state.geese = [...store.geese];
+        state.sightings = [...store.sightings];
       } else {
         const [profilesRes, geeseRes, sightingsRes] = await Promise.all([
           state.supabase.from('profiles').select('id, username'),
@@ -657,10 +800,25 @@
       tapHold: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 19,
-    }).addTo(state.map);
+    if (CARTO_API_KEY && CARTO_API_KEY.trim().length > 0) {
+      L.tileLayer(
+        `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(
+          CARTO_API_KEY.trim()
+        )}`,
+        {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+          subdomains: 'abcd',
+          maxZoom: 20,
+        }
+      ).addTo(state.map);
+    } else {
+      dom.mapEl.classList.add('is-minimal-tiles');
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+      }).addTo(state.map);
+    }
 
     state.markersLayer = L.layerGroup().addTo(state.map);
 
@@ -844,10 +1002,10 @@
     if (!state.map) return;
     state.tempPinMarker = L.circleMarker([lat, lng], {
       radius: 10,
-      color: '#facc15',
+      color: '#0B3C26',
       weight: 3,
-      fillColor: '#7c3aed',
-      fillOpacity: 0.75,
+      fillColor: '#D4AF37',
+      fillOpacity: 0.9,
     }).addTo(state.map);
   }
 
@@ -887,9 +1045,9 @@
     if (!state.userAccuracyCircle) {
       state.userAccuracyCircle = L.circle(latlng, {
         radius: clampedAccuracy,
-        color: '#3b82f6',
+        color: '#2563EB',
         weight: 1.5,
-        fillColor: '#3b82f6',
+        fillColor: '#2563EB',
         fillOpacity: 0.14,
         interactive: false,
       }).addTo(state.map);
@@ -1097,7 +1255,7 @@
   // 10. Neue Gans melden (Fund-Wege 1 & 2)
   // --------------------------------------------------------------------------
   async function handleNewGooseViaLiveGps() {
-    if (!state.isDemoMode && !requireLoggedIn('eine neue Gans zu melden')) return;
+    if (!requireLoggedIn('eine neue Gans zu melden')) return;
 
     setGlobalLoading(true, 'Ermittle Live-GPS Standort…');
     try {
@@ -1113,7 +1271,7 @@
   }
 
   function openNewGooseModal({ lat, lng, source }) {
-    if (!state.isDemoMode && !requireLoggedIn('eine neue Gans zu melden')) return;
+    if (!requireLoggedIn('eine neue Gans zu melden')) return;
 
     resetNewGooseForm();
     updateNewGooseLocation(lat, lng, source);
@@ -1142,6 +1300,7 @@
     }
     state.newGoosePhoto = null;
     dom.newGoosePhoto.value = '';
+    dom.newPhotoDropzone.classList.remove('is-invalid');
     dom.newPhotoPreview.src = '';
     dom.newPhotoPreviewWrap.classList.add('hidden');
     dom.newPhotoPlaceholder.classList.remove('hidden');
@@ -1184,6 +1343,7 @@
         URL.revokeObjectURL(state.newGoosePhoto.previewUrl);
       }
       state.newGoosePhoto = compressed;
+      dom.newPhotoDropzone.classList.remove('is-invalid');
 
       dom.newPhotoPreview.src = compressed.previewUrl;
       dom.newPhotoStats.textContent = `${compressed.width}×${compressed.height} px · ${formatBytes(
@@ -1211,6 +1371,14 @@
 
   async function handleNewGooseSubmit(event) {
     event.preventDefault();
+
+    if (!state.newGoosePhoto?.blob) {
+      dom.newPhotoDropzone.classList.add('is-invalid');
+      showToast('Bitte füge ein Foto hinzu – ein Foto ist Pflicht, um eine Gans als entdeckt zu melden.', 'error');
+      dom.newGoosePhoto.focus();
+      return;
+    }
+
     if (!requireLoggedIn('eine neue Gans zu speichern')) return;
 
     if (!state.newGooseCoords) {
@@ -1233,28 +1401,48 @@
     setButtonLoading(dom.btnSubmitGoose, true, 'Lade hoch & speichere…');
 
     try {
-      let photoUrl = null;
-      if (state.newGoosePhoto?.blob) {
-        photoUrl = await uploadPhotoToSupabase(state.newGoosePhoto.blob, 'goose');
+      let inserted = null;
+
+      if (state.isDemoMode) {
+        const photoDataUrl = await blobToDataUrl(state.newGoosePhoto.blob);
+        const store = loadLocalStore();
+        const newGoose = {
+          id: `local-g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          discovered_by: state.user.id,
+          lat: state.newGooseCoords.lat,
+          lng: state.newGooseCoords.lng,
+          has_quote: hasQuote,
+          quote_text: hasQuote ? quoteText : null,
+          title: title || null,
+          description: null,
+          photo_url: photoDataUrl,
+          created_at: new Date().toISOString(),
+        };
+        store.geese.unshift(newGoose);
+        saveLocalStore(store);
+        inserted = { id: newGoose.id, lat: newGoose.lat, lng: newGoose.lng };
+      } else {
+        const photoUrl = await uploadPhotoToSupabase(state.newGoosePhoto.blob, 'goose');
+
+        const payload = {
+          discovered_by: state.user.id,
+          lat: state.newGooseCoords.lat,
+          lng: state.newGooseCoords.lng,
+          has_quote: hasQuote,
+          quote_text: hasQuote ? quoteText : null,
+          title: title || null,
+          photo_url: photoUrl,
+        };
+
+        const { data, error } = await state.supabase
+          .from('geese')
+          .insert(payload)
+          .select('id, lat, lng')
+          .single();
+
+        if (error) throw error;
+        inserted = data;
       }
-
-      const payload = {
-        discovered_by: state.user.id,
-        lat: state.newGooseCoords.lat,
-        lng: state.newGooseCoords.lng,
-        has_quote: hasQuote,
-        quote_text: hasQuote ? quoteText : null,
-        title: title || null,
-        photo_url: photoUrl,
-      };
-
-      const { data: inserted, error } = await state.supabase
-        .from('geese')
-        .insert(payload)
-        .select('id, lat, lng')
-        .single();
-
-      if (error) throw error;
 
       closeModal(dom.modalNewGoose);
       await loadAllData(false);
@@ -1417,18 +1605,45 @@
     setButtonLoading(dom.btnCheckin, true, 'Speichere Check-in…');
 
     try {
-      let photoUrl = null;
-      if (state.checkinPhoto?.blob) {
-        photoUrl = await uploadPhotoToSupabase(state.checkinPhoto.blob, 'checkin');
+      if (state.isDemoMode) {
+        if (goose.discovered_by === state.user.id) {
+          throw new Error('Deine eigene Entdeckung ist bereits in deiner Sammlung.');
+        }
+        const store = loadLocalStore();
+        const duplicate = store.sightings.some(
+          (s) => s.goose_id === goose.id && s.user_id === state.user.id
+        );
+        if (duplicate) {
+          throw new Error('Diese Gans ist bereits in deiner Sammlung!');
+        }
+
+        let photoDataUrl = null;
+        if (state.checkinPhoto?.blob) {
+          photoDataUrl = await blobToDataUrl(state.checkinPhoto.blob);
+        }
+
+        store.sightings.unshift({
+          id: `local-s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          goose_id: goose.id,
+          user_id: state.user.id,
+          photo_url: photoDataUrl,
+          created_at: new Date().toISOString(),
+        });
+        saveLocalStore(store);
+      } else {
+        let photoUrl = null;
+        if (state.checkinPhoto?.blob) {
+          photoUrl = await uploadPhotoToSupabase(state.checkinPhoto.blob, 'checkin');
+        }
+
+        const { error } = await state.supabase.from('sightings').insert({
+          goose_id: goose.id,
+          user_id: state.user.id,
+          photo_url: photoUrl,
+        });
+
+        if (error) throw error;
       }
-
-      const { error } = await state.supabase.from('sightings').insert({
-        goose_id: goose.id,
-        user_id: state.user.id,
-        photo_url: photoUrl,
-      });
-
-      if (error) throw error;
 
       clearCheckinPhoto();
       await loadAllData(false);
@@ -1454,13 +1669,20 @@
 
     dom.btnDeleteGoose.disabled = true;
     try {
-      const { error } = await state.supabase
-        .from('geese')
-        .delete()
-        .eq('id', goose.id)
-        .eq('discovered_by', state.user.id);
+      if (state.isDemoMode) {
+        const store = loadLocalStore();
+        store.geese = store.geese.filter((g) => !(g.id === goose.id && g.discovered_by === state.user.id));
+        store.sightings = store.sightings.filter((s) => s.goose_id !== goose.id);
+        saveLocalStore(store);
+      } else {
+        const { error } = await state.supabase
+          .from('geese')
+          .delete()
+          .eq('id', goose.id)
+          .eq('discovered_by', state.user.id);
 
-      if (error) throw error;
+        if (error) throw error;
+      }
 
       closeModal(dom.modalDetail);
       await loadAllData(false);
@@ -1572,7 +1794,7 @@
       .map((row, index) => {
         const rank = index + 1;
         const rankClass = rank <= 3 ? `rank-${rank}` : '';
-        const rankBadge = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+        const rankBadge = `#${rank}`;
         const isMe = state.user && row.userId === state.user.id;
 
         return `
@@ -1770,7 +1992,7 @@
     dom.btnLocate.addEventListener('click', centerOnLiveLocation);
 
     dom.btnManualPin.addEventListener('click', () => {
-      if (!state.isPinMode && !state.isDemoMode && !requireLoggedIn('einen Pin auf der Karte zu setzen')) return;
+      if (!state.isPinMode && !requireLoggedIn('einen Pin auf der Karte zu setzen')) return;
       setPinMode(!state.isPinMode);
     });
 
@@ -1900,6 +2122,8 @@
       } catch (err) {
         console.warn('Session konnte nicht geladen werden:', err);
       }
+    } else if (state.isDemoMode) {
+      restoreLocalSession();
     }
 
     await loadAllData(true);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gans-gejagt-v1';
+const CACHE_NAME = 'gans-gejagt-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -41,8 +41,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // OpenStreetMap tiles: network-first with cache fallback
-  if (url.hostname.includes('tile.openstreetmap.org')) {
+  // CartoDB Positron / OpenStreetMap tiles: network-first with cache fallback
+  if (url.hostname.includes('basemaps.cartocdn.com') || url.hostname.includes('tile.openstreetmap.org')) {
     event.respondWith(
       fetch(request)
         .then((response) => {

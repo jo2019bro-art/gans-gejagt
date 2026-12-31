@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>gans-gejagt.fun – Gänse-Graffitis in Siegburg &amp; Hennef</title>
   <meta name="description" content="Entdecke, fotografiere und sammle Gänse-Graffitis in Siegburg und Hennef. Werde Spitzenreiter auf gans-gejagt.fun!" />
-  <meta name="theme-color" content="#4C1D95" />
+  <meta name="theme-color" content="#0B3C26" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Gans Gejagt" />
@@ -69,7 +69,7 @@
       <!-- Config Preview Banner (nur sichtbar wenn Platzhalter-Keys aktiv) -->
       <div id="demo-banner" class="demo-banner hidden" role="status">
         <span class="demo-banner-text">
-          <strong>Vorschau-Modus:</strong> Supabase URL/Key noch als Platzhalter in <code>app.js</code>.
+          <strong>Lokaler Testmodus:</strong> Accounts &amp; Funde werden im Browser gespeichert (Supabase-Keys noch Platzhalter in <code>app.js</code>).
         </span>
         <button id="btn-dismiss-demo" type="button" class="demo-banner-close" aria-label="Hinweis schließen">&times;</button>
       </div>
@@ -269,7 +269,6 @@
         <span>Sammlung</span>
       </button>
     </nav>
-  </div>
 
   <!-- MODAL 1: NEUE GANS MELDEN -->
   <div id="modal-new-goose" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-new-title">
@@ -293,17 +292,17 @@
           </div>
         </div>
 
-        <!-- Foto Upload (Kamera & Galerie erlaubt – bewusst OHNE capture="environment") -->
+        <!-- Foto Upload (Pflichtfeld; Kamera & Galerie erlaubt – bewusst OHNE capture="environment") -->
         <div class="form-group">
-          <label for="new-goose-photo" class="form-label">Foto (Kamera oder Galerie)</label>
+          <label for="new-goose-photo" class="form-label">Foto * (Pflichtfeld · Kamera oder Galerie)</label>
           <div id="new-photo-dropzone" class="photo-dropzone">
-            <input type="file" id="new-goose-photo" accept="image/*" class="photo-input" />
+            <input type="file" id="new-goose-photo" accept="image/*" required class="photo-input" />
             <div id="new-photo-placeholder" class="photo-placeholder">
               <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
                 <circle cx="12" cy="13" r="3" />
               </svg>
-              <span>Foto aufnehmen oder aus Galerie wählen</span>
+              <span>Foto aufnehmen oder aus Galerie wählen (Pflicht)</span>
               <small>Wird automatisch auf max. 1000 px (75 % JPEG) komprimiert</small>
             </div>
             <div id="new-photo-preview-wrap" class="photo-preview-wrap hidden">
@@ -541,6 +540,7 @@
 
   <!-- TOAST CONTAINER -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+  </div>
 
   <!-- Libraries (CDN) -->
   <script

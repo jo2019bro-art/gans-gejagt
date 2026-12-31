@@ -29,7 +29,8 @@ create table if not exists public.geese (
   quote_text text,
   title text,
   description text,
-  photo_url text,
+  photo_url text not null
+    constraint goose_photo_required check (char_length(trim(photo_url)) > 0),
   created_at timestamptz not null default now()
 );
 
