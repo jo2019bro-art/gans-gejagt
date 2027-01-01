@@ -83,10 +83,10 @@
         <!-- Map Legend Pill -->
         <div class="map-legend" aria-label="Legende">
           <span class="legend-item">
-            <span class="legend-dot dot-plain"></span>Ohne Spruch (10/1 · ×n)
+            <span class="legend-dot dot-plain"></span>Ohne Spruch (Basis 10 · Pionier ×2)
           </span>
           <span class="legend-item">
-            <span class="legend-dot dot-quote"></span>Mit Spruch (20/2 · ×n)
+            <span class="legend-dot dot-quote"></span>Mit Spruch (+5 · Pionier ×2)
           </span>
         </div>
 
@@ -163,23 +163,37 @@
 
           <!-- Points Rules Info -->
           <div class="rules-card">
-            <h3>Punkte-System (× Anzahl Gänse)</h3>
+            <h3>Punkte-System</h3>
             <div class="rules-row">
-              <span class="badge badge-plain">Ohne Spruch (×1)</span>
-              <span>Pionier <strong>10 Pkt.</strong> · Sammler <strong>1 Pkt.</strong></span>
+              <span class="badge badge-plain">Basis</span>
+              <span><strong>10 Pkt.</strong> pro Fund · bei &gt;1 Gans <strong>+Anzahl</strong></span>
             </div>
             <div class="rules-row">
-              <span class="badge badge-quote">Mit Spruch (×2)</span>
-              <span>Pionier <strong>20 Pkt.</strong> · Sammler <strong>2 Pkt.</strong></span>
+              <span class="badge badge-quote">Spruch</span>
+              <span><strong>+5 Pkt.</strong> zusätzlich</span>
             </div>
-            <p class="rules-footnote">Mehrere Gänse auf einem Foto vervielfachen die Punkte (z. B. 3 Gänse = 3× Punkte).</p>
+            <div class="rules-row">
+              <span class="badge badge-soft">Unterwegs</span>
+              <span>Auto <strong>+0</strong> · Fahrrad <strong>+1</strong> · Zu Fuß <strong>+2 Pkt.</strong></span>
+            </div>
+            <div class="rules-row">
+              <span class="badge badge-quote">Pionier</span>
+              <span>Gesamtpunktzahl am Ende <strong>×2</strong></span>
+            </div>
+            <p class="rules-footnote">Sammler erhalten zusätzlich <strong>+5 Pkt.</strong> für jedes aktuell gehaltene Standardbild (ab 5 👍).</p>
           </div>
         </div>
       </section>
 
-      <!-- VIEW 3: PROFILE / SAMMLUNG -->
-      <section id="view-profile" class="view scroll-view" aria-label="Profil und Sammlung">
+      <!-- VIEW 3: KONTO -->
+      <section id="view-profile" class="view scroll-view" aria-label="Konto und Anleitung">
         <div class="view-container">
+          <div class="konto-top-actions">
+            <button id="btn-open-guide" type="button" class="btn btn-accent btn-full">
+              <span>📖 Anleitung – So funktioniert gans-gejagt.fun</span>
+            </button>
+          </div>
+
           <div id="profile-logged-out" class="profile-guest-card">
             <img src="./icons/icon.svg" alt="Gans Gejagt Logo" class="guest-logo" width="72" height="72" />
             <h2>Werde Gänse-Jäger!</h2>
@@ -263,7 +277,7 @@
           <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
           <circle cx="12" cy="7" r="4" />
         </svg>
-        <span>Sammlung</span>
+        <span>Konto</span>
       </button>
     </nav>
 
@@ -344,7 +358,7 @@
                 <div class="type-pin-preview pin-preview-plain"></div>
                 <div class="type-card-text">
                   <strong>Ohne Spruch</strong>
-                  <span>Pionier 10 · Sammler 1 (×n)</span>
+                  <span>Basis 10 Pkt. · Pionier ×2</span>
                 </div>
               </div>
             </label>
@@ -354,9 +368,40 @@
               <div class="type-card type-card-quote">
                 <div class="type-pin-preview pin-preview-quote"></div>
                 <div class="type-card-text">
-                  <strong>Mit Spruch (×2)</strong>
-                  <span>Pionier 20 · Sammler 2 (×n)</span>
+                  <strong>Mit Spruch</strong>
+                  <span>+5 Pkt. Bonus · Pionier ×2</span>
                 </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Fortbewegungsmittel (Pionier) -->
+        <div class="form-group">
+          <span class="form-label">Wie warst du unterwegs?</span>
+          <div class="transport-selector" role="radiogroup" aria-label="Fortbewegungsmittel">
+            <label class="transport-option">
+              <input type="radio" name="newTransport" value="foot" checked />
+              <div class="transport-card">
+                <span class="transport-icon">🚶</span>
+                <strong>Zu Fuß</strong>
+                <span>+2 Pkt.</span>
+              </div>
+            </label>
+            <label class="transport-option">
+              <input type="radio" name="newTransport" value="bike" />
+              <div class="transport-card">
+                <span class="transport-icon">🚲</span>
+                <strong>Fahrrad</strong>
+                <span>+1 Pkt.</span>
+              </div>
+            </label>
+            <label class="transport-option">
+              <input type="radio" name="newTransport" value="car" />
+              <div class="transport-card">
+                <span class="transport-icon">🚗</span>
+                <strong>Auto</strong>
+                <span>+0 Pkt.</span>
               </div>
             </label>
           </div>
@@ -366,7 +411,7 @@
         <div class="form-group">
           <div class="form-label-row">
             <label for="goose-count-wheel" class="form-label">Anzahl Gänse auf dem Foto</label>
-            <span id="goose-count-points-hint" class="count-points-pill">Pionier +10 · Sammler +1 Pkt.</span>
+            <span id="goose-count-points-hint" class="count-points-pill">Pionier +24 Pkt.</span>
           </div>
           <div class="wheel-picker-wrap">
             <button type="button" id="btn-count-dec" class="wheel-step-btn" aria-label="Anzahl verringern">−</button>
@@ -443,7 +488,17 @@
       <div class="sheet-body">
         <div id="detail-photo-wrap" class="detail-photo-wrap hidden">
           <img id="detail-photo" src="" alt="Gänse-Graffiti Foto" class="detail-photo" />
+          <div class="detail-photo-overlay">
+            <span id="detail-photo-credit" class="photo-credit-pill">★ Standardbild</span>
+            <button type="button" id="btn-open-gallery" class="gallery-trigger-btn">
+              🖼️ Galerie (<span id="detail-gallery-count">1</span>)
+            </button>
+          </div>
         </div>
+
+        <button type="button" id="btn-open-gallery-fallback" class="btn btn-secondary btn-full btn-sm gallery-fallback-btn hidden">
+          🖼️ Foto-Galerie öffnen (<span id="detail-gallery-count-fallback">0</span>)
+        </button>
 
         <blockquote id="detail-quote" class="detail-quote hidden"></blockquote>
 
@@ -470,10 +525,40 @@
 
         <!-- Check-in Aktion -->
         <div id="detail-checkin-area" class="checkin-area">
+          <div class="form-group checkin-transport-group">
+            <span class="form-label">Wie hast du die Gans entdeckt?</span>
+            <div class="transport-selector" role="radiogroup" aria-label="Fortbewegungsmittel Sammler">
+              <label class="transport-option">
+                <input type="radio" name="checkinTransport" value="foot" checked />
+                <div class="transport-card">
+                  <span class="transport-icon">🚶</span>
+                  <strong>Zu Fuß</strong>
+                  <span>+2 Pkt.</span>
+                </div>
+              </label>
+              <label class="transport-option">
+                <input type="radio" name="checkinTransport" value="bike" />
+                <div class="transport-card">
+                  <span class="transport-icon">🚲</span>
+                  <strong>Fahrrad</strong>
+                  <span>+1 Pkt.</span>
+                </div>
+              </label>
+              <label class="transport-option">
+                <input type="radio" name="checkinTransport" value="car" />
+                <div class="transport-card">
+                  <span class="transport-icon">🚗</span>
+                  <strong>Auto</strong>
+                  <span>+0 Pkt.</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
           <div id="checkin-photo-section" class="checkin-photo-section">
             <label for="checkin-photo" class="checkin-photo-trigger">
               <input type="file" id="checkin-photo" accept="image/*" class="photo-input" />
-              <span id="checkin-photo-label">📷 Optionales Beweisfoto hinzufügen (Kamera/Galerie)</span>
+              <span id="checkin-photo-label">📷 Optionales Foto für die Galerie (+5 Pkt. als Standardbild!)</span>
             </label>
             <div id="checkin-photo-preview-wrap" class="checkin-preview-row hidden">
               <img id="checkin-photo-preview" src="" alt="Check-in Vorschau" />
@@ -484,7 +569,7 @@
 
           <button type="button" id="btn-checkin" class="btn btn-primary btn-full btn-lg">
             <span class="btn-spinner hidden" aria-hidden="true"></span>
-            <span class="btn-label">In Sammlung hinzufügen</span>
+            <span class="btn-label">Als Sammler hinzufügen</span>
           </button>
         </div>
 
@@ -705,6 +790,109 @@
             <span class="btn-label">Neues Passwort speichern</span>
           </button>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: FOTO-GALERIE & QUALITÄTS-VOTING -->
+  <div id="modal-gallery" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-gallery-title">
+    <div class="sheet sheet-gallery">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h2 id="modal-gallery-title">Foto-Galerie</h2>
+          <span id="gallery-subtitle" class="muted">Bewerte die Foto-Qualität mit 👍 / 👎</span>
+        </div>
+        <button type="button" class="icon-close" data-close-modal="modal-gallery" aria-label="Schließen">&times;</button>
+      </div>
+
+      <div class="sheet-body">
+        <div class="gallery-info-banner">
+          Standardmäßig ist das <strong>Pionier-Foto</strong> das Titelbild. Sobald ein <strong>Sammler-Foto 5 👍</strong> erreicht, wird es zum neuen Standardbild (danach immer das mit den meisten 👍) – und bringt dem Sammler <strong>+5 Pkt.</strong>!
+        </div>
+        <div id="gallery-list" class="gallery-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 5: ANLEITUNG -->
+  <div id="modal-guide" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-guide-title">
+    <div class="sheet sheet-guide">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="modal-guide-title">Anleitung · gans-gejagt.fun</h2>
+        <button type="button" class="icon-close" data-close-modal="modal-guide" aria-label="Schließen">&times;</button>
+      </div>
+
+      <div class="sheet-body">
+        <ol class="guide-steps">
+          <li class="guide-step">
+            <div class="guide-step-num">1</div>
+            <div class="guide-step-body">
+              <h3>Konto erstellen &amp; anmelden</h3>
+              <p>Karte und Rangliste sind für alle frei sichtbar. Um eigene Gänse zu melden, Check-ins zu sammeln oder Fotos zu bewerten, registriere dich kurz im Tab <strong>Konto</strong> mit Anzeigenamen, E-Mail und Passwort.</p>
+            </div>
+          </li>
+
+          <li class="guide-step">
+            <div class="guide-step-num">2</div>
+            <div class="guide-step-body">
+              <h3>Neue Gans als Pionier melden</h3>
+              <p>Hast du ein noch nicht eingetragenes Gänse-Graffiti in Siegburg oder Hennef entdeckt? Tippe auf <strong>„+ Neue Gans entdeckt“</strong> (Live-GPS) oder setze per <strong>Tippen / Gedrückthalten</strong> auf der Karte einen manuellen Pin.</p>
+              <ul>
+                <li><strong>Foto ist Pflicht</strong> (Kamera oder Galerie; Foto-GPS/EXIF wird automatisch als Standort vorgeschlagen).</li>
+                <li>Wähle <strong>Ohne Spruch</strong> (Matt-Silber) oder <strong>Mit Spruch</strong> (Champagner-Gold) sowie dein <strong>Fortbewegungsmittel</strong>.</li>
+                <li>Stelle per <strong>Scrollrad</strong> ein, wie viele Gänse im Bild zu sehen sind, und trage optional das <strong>Jahr am Graffiti</strong> ein.</li>
+                <li>Gibt es im Umkreis von <strong>100 m</strong> bereits eine Gans, warnt dich die App automatisch vor Duplikaten.</li>
+              </ul>
+            </div>
+          </li>
+
+          <li class="guide-step">
+            <div class="guide-step-num">3</div>
+            <div class="guide-step-body">
+              <h3>Bestehende Gans als Sammler finden</h3>
+              <p>Tippe auf einen vorhandenen Pin auf der Karte, wähle wie du unterwegs warst (Zu Fuß / Fahrrad / Auto), lade optional ein eigenes Foto für die Galerie hoch und tippe auf <strong>„Als Sammler hinzufügen“</strong>.</p>
+            </div>
+          </li>
+
+          <li class="guide-step">
+            <div class="guide-step-num">4</div>
+            <div class="guide-step-body">
+              <h3>So werden die Punkte berechnet</h3>
+              <div class="guide-points-box">
+                <div><strong>10 Pkt.</strong> Basis pro gefundener Gans</div>
+                <div><strong>+ Anzahl</strong> bei mehr als 1 Gans im Bild <em>(z. B. 3 Gänse = 13 Pkt.)</em></div>
+                <div><strong>+ 5 Pkt.</strong> wenn ein Spruch dabei ist</div>
+                <div><strong>+ 0 / + 1 / + 2 Pkt.</strong> für Auto / Fahrrad / Zu Fuß</div>
+                <div class="guide-points-highlight"><strong>× 2</strong> als <strong>Pionier</strong> (gesamte Punktzahl wird verdoppelt!)</div>
+                <div class="guide-points-highlight"><strong>+ 5 Pkt.</strong> pro <strong>Standardbild</strong>, das du als Sammler aktuell hältst</div>
+              </div>
+              <p class="guide-example"><strong>Beispiel:</strong> 3 Gänse mit Spruch zu Fuß gefunden → <code>10 + 3 + 5 + 2 = 20 Pkt.</code> als Sammler, bzw. <code>40 Pkt.</code> als Pionier!</p>
+            </div>
+          </li>
+
+          <li class="guide-step">
+            <div class="guide-step-num">5</div>
+            <div class="guide-step-body">
+              <h3>Foto-Galerie &amp; Standardbild-Voting</h3>
+              <p>Tippe bei einer Gans auf <strong>„Galerie“</strong>, um alle Fotos von Pionier und Sammlern anzusehen und per <strong>👍 Gut</strong> / <strong>👎 Schlecht</strong> zu bewerten.</p>
+              <p>Standardmäßig ist das <strong>Pionier-Foto</strong> das Vorschaubild. Erreicht ein <strong>Sammler-Foto 5 👍</strong>, übernimmt es das Standardbild – danach immer das Foto mit den meisten 👍. Solange dein Sammler-Foto das Standardbild ist, bekommst du <strong>+5 Extra-Punkte</strong>!</p>
+            </div>
+          </li>
+
+          <li class="guide-step">
+            <div class="guide-step-num">6</div>
+            <div class="guide-step-body">
+              <h3>Tipp fürs iPhone</h3>
+              <p>Öffne <strong>gans-gejagt.fun</strong> in Safari und wähle <em>Teilen → Zum Home-Bildschirm</em>. So startet die App im Vollbild wie eine echte iPhone-App inkl. Live-GPS und Schlüsselbund-AutoFill.</p>
+            </div>
+          </li>
+        </ol>
+
+        <button type="button" class="btn btn-primary btn-full btn-lg" data-close-modal="modal-guide">
+          Alles klar – auf zur Jagd!
+        </button>
       </div>
     </div>
   </div>

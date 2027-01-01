@@ -1052,6 +1052,10 @@ button {
 }
 
 /* Profile */
+.konto-top-actions {
+  margin-bottom: 2px;
+}
+
 .profile-guest-card {
   background: var(--cream-card);
   border: 1px solid var(--silver-border);
@@ -1924,6 +1928,68 @@ button {
   color: var(--text-muted);
 }
 
+/* Fortbewegungsmittel-Auswahl (Zu Fuss / Fahrrad / Auto) */
+.transport-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.transport-option {
+  position: relative;
+  cursor: pointer;
+}
+
+.transport-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.transport-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: var(--cream-card);
+  border: 1.5px solid var(--silver);
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.transport-option input:checked + .transport-card {
+  border-color: var(--brg);
+  background: var(--champagne-soft);
+  box-shadow: 0 0 0 1px var(--champagne);
+}
+
+.transport-icon {
+  font-size: 1.15rem;
+  line-height: 1.1;
+}
+
+.transport-card strong {
+  font-size: 0.78rem;
+  color: var(--brg);
+}
+
+.transport-card span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.transport-option input:checked + .transport-card span {
+  color: var(--brg);
+}
+
+.checkin-transport-group {
+  margin-bottom: 4px;
+}
+
 /* Detail Sheet */
 .detail-header-badges {
   display: flex;
@@ -1933,6 +1999,7 @@ button {
 }
 
 .detail-photo-wrap {
+  position: relative;
   margin-bottom: 12px;
   border-radius: 14px;
   overflow: hidden;
@@ -1946,6 +2013,254 @@ button {
   width: 100%;
   max-height: 230px;
   object-fit: cover;
+}
+
+.detail-photo-overlay {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.photo-credit-pill {
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 60, 38, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.65);
+  color: var(--champagne);
+  font-size: 0.7rem;
+  font-weight: 700;
+  max-width: 58%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-trigger-btn {
+  pointer-events: auto;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--champagne);
+  border: 1.5px solid var(--brg);
+  color: var(--brg);
+  font-size: 0.74rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+
+.gallery-trigger-btn:active {
+  transform: scale(0.96);
+}
+
+.gallery-fallback-btn {
+  margin-bottom: 12px;
+}
+
+/* Foto-Galerie & Qualitaets-Voting */
+.gallery-info-banner {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--brg);
+  color: var(--cream);
+  border: 1.5px solid var(--champagne);
+  font-size: 0.77rem;
+  line-height: 1.45;
+}
+
+.gallery-info-banner strong {
+  color: var(--champagne);
+}
+
+.gallery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gallery-card {
+  background: var(--cream-card);
+  border: 1.5px solid var(--silver-border);
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.gallery-card.is-standard {
+  border-color: var(--champagne);
+  box-shadow: 0 0 0 1px var(--champagne), var(--shadow-sm);
+}
+
+.gallery-card-img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  cursor: zoom-in;
+  background: var(--brg-soft);
+}
+
+.gallery-card-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gallery-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gallery-card-author {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--brg);
+}
+
+.gallery-card-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.gallery-vote-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vote-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--cream);
+  border: 1.5px solid var(--silver);
+  color: var(--brg);
+  font-size: 0.8rem;
+  font-weight: 700;
+  transition: all 0.14s ease;
+}
+
+.vote-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vote-btn.is-up.is-active {
+  background: var(--brg);
+  border-color: var(--champagne);
+  color: var(--champagne);
+}
+
+.vote-btn.is-down.is-active {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--cream);
+}
+
+/* Anleitung Modal */
+.guide-steps {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-step {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 11px;
+  padding: 12px;
+  background: var(--cream-card);
+  border: 1px solid var(--silver-border);
+  border-radius: 14px;
+}
+
+.guide-step-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--brg);
+  border: 1.5px solid var(--champagne);
+  color: var(--champagne);
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.guide-step-body h3 {
+  margin: 0 0 5px;
+  font-size: 0.95rem;
+  color: var(--brg);
+}
+
+.guide-step-body p {
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.48;
+}
+
+.guide-step-body p:last-child {
+  margin-bottom: 0;
+}
+
+.guide-step-body ul {
+  margin: 4px 0 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.guide-points-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  margin: 6px 0 8px;
+  background: var(--cream);
+  border: 1px solid var(--silver);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: var(--brg);
+}
+
+.guide-points-highlight {
+  padding-top: 4px;
+  border-top: 1px dashed var(--silver);
+  color: var(--brg);
+}
+
+.guide-example {
+  font-size: 0.78rem !important;
+  color: var(--brg) !important;
+}
+
+.guide-example code {
+  background: var(--champagne-soft);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-weight: 700;
 }
 
 .detail-quote {

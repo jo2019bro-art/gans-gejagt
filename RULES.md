@@ -49,14 +49,24 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 
 ---
 
-## 4. Spielmechanik: Pionier vs. Sammler, Gänse-Anzahl, Jahr, 100m-Warnung & Rangliste
-- **Rollen, Gänse-Arten & Punktesystem:**
-  - **Pionier** (meldet eine Gans zuerst): Basis **10 Pkt.**
-  - **Sammler** (Check-in auf bestehende Gans): Basis **1 Pkt.**
-  - **Multiplikator Gänse-Anzahl (`goose_count`, Standard `1`):** Sind mehrere Gänse auf dem Foto, vervielfachen sich die Punkte entsprechend (`× Anzahl`, einstellbar per Scrollrad-Picker).
-  - **2 Gänse-Arten (`has_quote`):**
-    - **Ohne Spruch** (`has_quote = false`, Faktor `×1`): Pionier **10 × Anzahl Pkt.** / Sammler **1 × Anzahl Pkt.** (Matt-Silber `#C0C0C0` Pin mit `#0B3C26` Rand/Icon)
-    - **Mit Spruch** (`has_quote = true`, Faktor `×2`): Pionier **20 × Anzahl Pkt.** / Sammler **2 × Anzahl Pkt.** (Champagner-Gold `#D4AF37` Pin mit `#0B3C26` Rand/Icon; Spruch-Text ist Pflicht)
+## 4. Spielmechanik: Punkte, Fortbewegungsmittel, Galerie-Voting, 100m-Warnung & Anleitung
+- **Neues Punktesystem (verbindlich):**
+  - **Basis pro gefundener Gans:** **10 Pkt.**
+  - **Mehr als 1 Gans im Bild (`goose_count > 1`):** Anzahl der Gänse zusätzlich oben drauf (z. B. `3` Gänse = `10 + 3 = 13 Pkt.`; bei `1` Gans `+0`, einstellbar per Scrollrad-Picker).
+  - **Spruch-Bonus (`has_quote = true`):** **+5 Pkt.** (Spruch-Text ist Pflicht).
+  - **Fortbewegungsmittel (`transport_mode`, wählbar bei Pionier & Sammler):**
+    - **Auto (`car`):** `+0 Pkt.`
+    - **Fahrrad (`bike`):** `+1 Pkt.`
+    - **Zu Fuß (`foot`):** `+2 Pkt.`
+  - **Pionier-Verdopplung:** Wer eine Gans zuerst entdeckt (**Pionier**), erhält die **gesamte Punktzahl dieses Fundes verdoppelt (`×2`)**. Alle weiteren Finder (**Sammler**) erhalten die einfache Punktzahl.
+  - **Standardbild-Bonus für Sammler:** Pro **Standardbild** (Vorschaubild einer Gans), das ein Sammler aktuell hält, gibt es **+5 Pkt.** zusätzlich.
+- **2 Gänse-Arten (Pin-Optik):**
+  - **Ohne Spruch** (`has_quote = false`): Matt-Silber `#C0C0C0` Pin mit `#0B3C26` Rand/Icon.
+  - **Mit Spruch** (`has_quote = true`): Champagner-Gold `#D4AF37` Pin mit `#0B3C26` Rand/Icon.
+- **Galerie, Qualitäts-Voting & Standardbild:**
+  - Über einen **„Galerie“**-Button im Detail-Modal jeder Gans sind alle Fotos (Pionier + Sammler) einsehbar.
+  - Jedes Foto kann von eingeloggten Nutzern nach Qualität bewertet werden (**👍 Gute Qualität** / **👎 Schlechte Qualität**, 1 Stimme pro Nutzer & Foto in `photo_votes`).
+  - **Standardbild-Regel:** Standardmäßig ist das **Pionier-Foto** das Vorschaubild. Sobald ein **Sammler-Foto mindestens 5 Daumen hoch (`👍`)** erreicht, wird es zum neuen Standardbild; danach ist immer das Foto mit den **meisten Daumen hoch** das Standardbild.
 - **Graffiti-Jahr (`graffiti_year`, optional):**
   - Falls auf dem Graffiti ein Jahr zu sehen ist, kann es beim Melden optional eingetragen und dauerhaft an der jeweiligen Gans gespeichert & angezeigt werden.
 - **100m-Duplikat-Warnung:**
@@ -69,8 +79,11 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 - **Doppel-Check-in ausgeschlossen:**
   - Jeder Nutzer kann jede Gans maximal einmal als Sammler checken (`UNIQUE(goose_id, user_id)`).
   - Der Pionier einer Gans kann keinen zusätzlichen Sammler-Check-in auf seine eigene Entdeckung erstellen.
+- **Navigation & Anleitung:**
+  - Die 3 Tabs der Bottom-Navigation heißen: **Karte**, **Rangliste**, **Konto** (ehemals „Sammlung“).
+  - Im Tab **Konto** gibt es einen Button **„Anleitung“**, der alle Funktionen, Punkte-Regeln und Tipps Schritt für Schritt erklärt.
 - **Leaderboard:**
-  - Sortiert nach Gesamtpunkten (absteigend), mit Anzeige von **Punkten**, **Pionier-Funden**, **Spruch-Gänsen** und **Sammler-Funden**.
+  - Sortiert nach Gesamtpunkten (absteigend), mit Anzeige von **Punkten**, **Pionier-Funden**, **Spruch-Gänsen**, **Sammler-Funden** und **gehaltenen Standardbildern**.
 
 ---
 
@@ -88,13 +101,14 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 - **Storage Bucket:** `goose-photos` (öffentlich lesbar, Upload/Löschen nur eingeloggt im eigenen Ordner `<user_id>/...`).
 - **Auth:** Echte Supabase-Authentifizierung mit **E-Mail + Passwort + Username** (`profiles`-Verknüpfung inkl. `handle_new_user`-Trigger).
 - **Berechtigungen (RLS verbindlich aktiviert):**
-  - `profiles`, `geese`, `checkins` & `leaderboard`-View: **öffentlich lesbar** (`anon`, `authenticated`).
-  - Neue Gänse melden, Check-ins erstellen & Foto-Uploads: **nur eingeloggt** (`authenticated`, nur eigene Einträge/Fotos).
+  - `profiles`, `geese`, `checkins`, `photo_votes` & `leaderboard`-View: **öffentlich lesbar** (`anon`, `authenticated`).
+  - Neue Gänse melden, Check-ins erstellen, Foto-Votes abgeben & Foto-Uploads: **nur eingeloggt** (`authenticated`, nur eigene Einträge/Fotos).
   - Löschen/Bearbeiten nur für eigene Einträge (`auth.uid()`).
 - **Datenbank-Schema (`supabase_setup.sql`):**
   - `profiles` (`id`, `username` unique)
-  - `geese` (inkl. `has_quote`, `goose_count`, `graffiti_year`, `photo_url NOT NULL`)
-  - `checkins` (inkl. `UNIQUE(goose_id, user_id)` und RLS-Prüfung, dass `discovered_by <> auth.uid()`)
+  - `geese` (inkl. `has_quote`, `goose_count`, `graffiti_year`, `transport_mode`, `photo_url NOT NULL`)
+  - `checkins` (inkl. `transport_mode`, `UNIQUE(goose_id, user_id)` und RLS-Prüfung, dass `discovered_by <> auth.uid()`)
+  - `photo_votes` (`goose_id`, `photo_key`, `user_id`, `vote` in `(-1, 1)`, `UNIQUE(photo_key, user_id)`)
 
 ---
 

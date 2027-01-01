@@ -24,9 +24,22 @@
   const IMAGE_JPEG_QUALITY = 0.75;
 
   const POINTS = {
-    PIONEER_BASE: 10,
-    COLLECTOR_BASE: 1,
-    QUOTE_MULTIPLIER: 2,
+    BASE: 10,
+    QUOTE_BONUS: 5,
+    TRANSPORT: {
+      foot: 2,
+      bike: 1,
+      car: 0,
+    },
+    PIONEER_MULTIPLIER: 2,
+    COLLECTOR_STANDARD_PHOTO_BONUS: 5,
+    STANDARD_PHOTO_MIN_UPVOTES: 5,
+  };
+
+  const TRANSPORT_LABELS = {
+    foot: '🚶 Zu Fuß',
+    bike: '🚲 Fahrrad',
+    car: '🚗 Auto',
   };
 
   const NEARBY_WARNING_RADIUS_M = 100;
@@ -34,11 +47,17 @@
   const GOOSE_COUNT_MAX = 20;
   const WHEEL_ITEM_HEIGHT = 36;
 
-  function calcGoosePoints(goose, role = 'pioneer') {
-    const count = Math.max(1, Number(goose?.goose_count) || 1);
-    const base = role === 'pioneer' ? POINTS.PIONEER_BASE : POINTS.COLLECTOR_BASE;
-    const quoteFactor = goose?.has_quote ? POINTS.QUOTE_MULTIPLIER : 1;
-    return base * count * quoteFactor;
+  function normalizeTransport(mode) {
+    return mode === 'bike' || mode === 'car' ? mode : 'foot';
+  }
+
+  function calcFindPoints({ gooseCount = 1, hasQuote = false, transportMode = 'foot', isPioneer = false }) {
+    const count = Math.max(1, Number(gooseCount) || 1);
+    const multiBonus = count > 1 ? count : 0;
+    const quoteBonus = hasQuote ? POINTS.QUOTE_BONUS : 0;
+    const transportBonus = POINTS.TRANSPORT[normalizeTransport(transportMode)] ?? 0;
+    const subtotal = POINTS.BASE + multiBonus + quoteBonus + transportBonus;
+    return isPioneer ? subtotal * POINTS.PIONEER_MULTIPLIER : subtotal;
   }
 
   function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
@@ -62,6 +81,7 @@
     profilesById: new Map(),
     geese: [],
     checkins: [],
+    photoVotes: [],
     activeView: 'map',
     activeFilter: 'all', // 'all' | 'quote' | 'plain'
     authMode: 'login', // 'login' | 'signup'
@@ -129,7 +149,8 @@
     myRankBanner: document.getElementById('my-rank-banner'),
     leaderboardList: document.getElementById('leaderboard-list'),
 
-    // Profile
+    // Profile / Konto
+    btnOpenGuide: document.getElementById('btn-open-guide'),
     profileLoggedOut: document.getElementById('profile-logged-out'),
     profileLoggedIn: document.getElementById('profile-logged-in'),
     btnProfileLogin: document.getElementById('btn-profile-login'),
@@ -185,6 +206,11 @@
     detailPointsBadge: document.getElementById('detail-points-badge'),
     detailPhotoWrap: document.getElementById('detail-photo-wrap'),
     detailPhoto: document.getElementById('detail-photo'),
+    detailPhotoCredit: document.getElementById('detail-photo-credit'),
+    btnOpenGallery: document.getElementById('btn-open-gallery'),
+    detailGalleryCount: document.getElementById('detail-gallery-count'),
+    btnOpenGalleryFallback: document.getElementById('btn-open-gallery-fallback'),
+    detailGalleryCountFallback: document.getElementById('detail-gallery-count-fallback'),
     detailQuote: document.getElementById('detail-quote'),
     detailTitle: document.getElementById('detail-title'),
     detailDiscoverer: document.getElementById('detail-discoverer'),
@@ -228,6 +254,12 @@
     updatePasswordNew: document.getElementById('update-password-new'),
     updatePasswordConfirm: document.getElementById('update-password-confirm'),
     btnSubmitUpdatePassword: document.getElementById('btn-submit-update-password'),
+
+    // Modal: Galerie & Anleitung
+    modalGallery: document.getElementById('modal-gallery'),
+    gallerySubtitle: document.getElementById('gallery-subtitle'),
+    galleryList: document.getElementById('gallery-list'),
+    modalGuide: document.getElementById('modal-guide'),
 
     // Lightbox
     modalLightbox: document.getElementById('modal-lightbox'),
@@ -692,6 +724,9 @@
     if (code === '23505' || msg.includes('checkins_goose_user_unique')) {
       return 'Diese Gans ist bereits in deiner Sammlung!';
     }
+    if (code === '42703' || msg.includes('transport_mode') || msg.includes('photo_votes')) {
+      return 'Bitte führe die aktualisierte supabase_setup.sql einmal im Supabase SQL Editor aus (neue Spalten/Tabelle).';
+    }
     if (msg.includes('row-level security') || msg.includes('permission denied')) {
       return 'Keine Berechtigung – bitte stelle sicher, dass du eingeloggt bist und supabase_setup.sql ausgeführt wurde.';
     }
@@ -702,26 +737,45 @@
   }
 
   // --------------------------------------------------------------------------
-  // 6. Daten laden (Öffentlich lesbar: profiles, geese, checkins)
+  // 6. Daten laden (Öffentlich lesbar: profiles, geese, checkins, photo_votes)
   // --------------------------------------------------------------------------
   async function loadAllData(showSpinner = true) {
-    if (!state.supabase) return;
+    if (!state.supabase) return false;
     if (showSpinner) setGlobalLoading(true, 'Lade Gänse in Siegburg & Hennef…');
 
     try {
-      const [profilesRes, geeseRes, checkinsRes] = await Promise.all([
+      let [profilesRes, geeseRes, checkinsRes, votesRes] = await Promise.all([
         state.supabase.from('profiles').select('id, username'),
         state.supabase
           .from('geese')
           .select(
-            'id, discovered_by, lat, lng, has_quote, quote_text, goose_count, graffiti_year, title, description, photo_url, created_at'
+            'id, discovered_by, lat, lng, has_quote, quote_text, goose_count, graffiti_year, transport_mode, title, description, photo_url, created_at'
           )
           .order('created_at', { ascending: false }),
         state.supabase
           .from('checkins')
-          .select('id, goose_id, user_id, photo_url, created_at')
+          .select('id, goose_id, user_id, transport_mode, photo_url, created_at')
           .order('created_at', { ascending: false }),
+        state.supabase
+          .from('photo_votes')
+          .select('id, goose_id, photo_key, user_id, vote, created_at'),
       ]);
+
+      // Sanfter Fallback, falls transport_mode-Migration in Supabase noch nicht gelaufen ist
+      if (geeseRes.error && (geeseRes.error.code === '42703' || String(geeseRes.error.message).includes('transport_mode'))) {
+        geeseRes = await state.supabase
+          .from('geese')
+          .select(
+            'id, discovered_by, lat, lng, has_quote, quote_text, goose_count, graffiti_year, title, description, photo_url, created_at'
+          )
+          .order('created_at', { ascending: false });
+      }
+      if (checkinsRes.error && (checkinsRes.error.code === '42703' || String(checkinsRes.error.message).includes('transport_mode'))) {
+        checkinsRes = await state.supabase
+          .from('checkins')
+          .select('id, goose_id, user_id, photo_url, created_at')
+          .order('created_at', { ascending: false });
+      }
 
       if (profilesRes.error) throw profilesRes.error;
       if (geeseRes.error) throw geeseRes.error;
@@ -732,8 +786,13 @@
         ...g,
         goose_count: Math.max(1, Number(g.goose_count) || 1),
         graffiti_year: g.graffiti_year ?? null,
+        transport_mode: normalizeTransport(g.transport_mode),
       }));
-      state.checkins = checkinsRes.data || [];
+      state.checkins = (checkinsRes.data || []).map((c) => ({
+        ...c,
+        transport_mode: normalizeTransport(c.transport_mode),
+      }));
+      state.photoVotes = !votesRes.error && Array.isArray(votesRes.data) ? votesRes.data : [];
 
       updateFilterCounts();
       renderMarkers();
@@ -741,13 +800,22 @@
       renderProfileView();
       updateAuthUI();
 
-      // Offenes Detail-Modal aktualisieren, falls sichtbar
-      if (state.selectedGooseId && !dom.modalDetail.classList.contains('hidden')) {
+      // Offenes Detail- oder Galerie-Modal aktualisieren, falls sichtbar
+      if (state.selectedGooseId) {
         const goose = state.geese.find((g) => g.id === state.selectedGooseId);
-        if (goose) {
-          populateDetailModal(goose);
-        } else {
-          closeModal(dom.modalDetail);
+        if (!dom.modalDetail.classList.contains('hidden')) {
+          if (goose) {
+            populateDetailModal(goose);
+          } else {
+            closeModal(dom.modalDetail);
+          }
+        }
+        if (!dom.modalGallery.classList.contains('hidden')) {
+          if (goose) {
+            renderGalleryModal(goose);
+          } else {
+            closeModal(dom.modalGallery);
+          }
         }
       }
       return true;
@@ -762,6 +830,93 @@
 
   function getUsername(userId) {
     return state.profilesById.get(userId)?.username || 'Gänse-Jäger';
+  }
+
+  // --------------------------------------------------------------------------
+  // 6b. Galerie & Standardbild-Ermittlung (ab 5 Daumen hoch, danach meiste 👍)
+  // --------------------------------------------------------------------------
+  function buildGooseGallery(goose) {
+    const photos = [];
+    const userId = state.user?.id || null;
+
+    const collectVoteStats = (photoKey) => {
+      let upvotes = 0;
+      let downvotes = 0;
+      let myVote = 0;
+      state.photoVotes.forEach((v) => {
+        if (v.photo_key !== photoKey) return;
+        if (v.vote === 1) upvotes += 1;
+        else if (v.vote === -1) downvotes += 1;
+        if (userId && v.user_id === userId) myVote = v.vote;
+      });
+      return { upvotes, downvotes, myVote };
+    };
+
+    if (goose.photo_url) {
+      const photoKey = `pioneer:${goose.id}`;
+      photos.push({
+        photoKey,
+        gooseId: goose.id,
+        photoUrl: goose.photo_url,
+        authorId: goose.discovered_by,
+        isPioneer: true,
+        createdAt: goose.created_at,
+        ...collectVoteStats(photoKey),
+      });
+    }
+
+    state.checkins
+      .filter((c) => c.goose_id === goose.id && c.photo_url)
+      .forEach((c) => {
+        const photoKey = `checkin:${c.id}`;
+        photos.push({
+          photoKey,
+          gooseId: goose.id,
+          photoUrl: c.photo_url,
+          authorId: c.user_id,
+          isPioneer: false,
+          createdAt: c.created_at,
+          ...collectVoteStats(photoKey),
+        });
+      });
+
+    if (photos.length === 0) {
+      return { photos: [], standardPhoto: null };
+    }
+
+    const pioneerPhoto = photos.find((p) => p.isPioneer) || photos[0];
+    const qualifiedCollectors = photos.filter(
+      (p) => !p.isPioneer && p.upvotes >= POINTS.STANDARD_PHOTO_MIN_UPVOTES
+    );
+
+    let standardPhoto = pioneerPhoto;
+    if (qualifiedCollectors.length > 0) {
+      const candidates = [pioneerPhoto, ...qualifiedCollectors];
+      candidates.sort((a, b) => {
+        if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+        if (a.downvotes !== b.downvotes) return a.downvotes - b.downvotes;
+        if (a.isPioneer !== b.isPioneer) return a.isPioneer ? -1 : 1;
+        return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+      });
+      standardPhoto = candidates[0];
+    }
+
+    const enriched = photos
+      .map((p) => ({
+        ...p,
+        isStandard: Boolean(standardPhoto && p.photoKey === standardPhoto.photoKey),
+      }))
+      .sort((a, b) => {
+        if (a.isStandard !== b.isStandard) return a.isStandard ? -1 : 1;
+        if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+        if (a.isPioneer !== b.isPioneer) return a.isPioneer ? -1 : 1;
+        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+      });
+
+    return {
+      photos: enriched,
+      standardPhoto: enriched.find((p) => p.isStandard) || null,
+    };
   }
 
   // --------------------------------------------------------------------------
@@ -1436,16 +1591,38 @@
     state.detectedExifGps = null;
   }
 
+  function getSelectedNewTransport() {
+    return normalizeTransport(
+      dom.formNewGoose.querySelector('input[name="newTransport"]:checked')?.value
+    );
+  }
+
+  function getSelectedCheckinTransport() {
+    return normalizeTransport(
+      dom.modalDetail.querySelector('input[name="checkinTransport"]:checked')?.value
+    );
+  }
+
   function syncGooseTypeUI() {
     const selectedType =
       dom.formNewGoose.querySelector('input[name="gooseType"]:checked')?.value || 'plain';
     const isQuote = selectedType === 'quote';
+    const transportMode = getSelectedNewTransport();
     dom.quoteFieldGroup.classList.toggle('hidden', !isQuote);
     dom.newGooseQuote.required = isQuote;
 
-    const previewGoose = { has_quote: isQuote, goose_count: state.newGooseCount };
-    const pioneerPts = calcGoosePoints(previewGoose, 'pioneer');
-    const collectorPts = calcGoosePoints(previewGoose, 'collector');
+    const pioneerPts = calcFindPoints({
+      gooseCount: state.newGooseCount,
+      hasQuote: isQuote,
+      transportMode,
+      isPioneer: true,
+    });
+    const collectorPts = calcFindPoints({
+      gooseCount: state.newGooseCount,
+      hasQuote: isQuote,
+      transportMode,
+      isPioneer: false,
+    });
 
     if (dom.gooseCountPointsHint) {
       dom.gooseCountPointsHint.textContent = `Pionier +${pioneerPts} · Sammler +${collectorPts} Pkt.`;
@@ -1535,6 +1712,7 @@
     const selectedType =
       dom.formNewGoose.querySelector('input[name="gooseType"]:checked')?.value || 'plain';
     const hasQuote = selectedType === 'quote';
+    const transportMode = getSelectedNewTransport();
     const quoteText = dom.newGooseQuote.value.trim();
     const title = dom.newGooseTitle.value.trim();
     const gooseCount = Math.min(GOOSE_COUNT_MAX, Math.max(GOOSE_COUNT_MIN, Number(state.newGooseCount) || 1));
@@ -1575,6 +1753,7 @@
         quote_text: hasQuote ? quoteText : null,
         goose_count: gooseCount,
         graffiti_year: graffitiYear,
+        transport_mode: transportMode,
         title: title || null,
         photo_url: photoUrl,
       };
@@ -1596,7 +1775,12 @@
         });
       }
 
-      const earned = calcGoosePoints({ has_quote: hasQuote, goose_count: gooseCount }, 'pioneer');
+      const earned = calcFindPoints({
+        gooseCount,
+        hasQuote,
+        transportMode,
+        isPioneer: true,
+      });
       showToast(`Du bist Pionier dieser Gans! +${earned} Punkte für dich.`, 'success');
     } catch (err) {
       console.error('Upload/Speichern fehlgeschlagen:', err);
@@ -1620,11 +1804,44 @@
     openModal(dom.modalDetail);
   }
 
+  function updateCheckinButtonPoints(goose) {
+    if (!goose || dom.btnCheckin.disabled) return;
+    const collectorPts = calcFindPoints({
+      gooseCount: goose.goose_count,
+      hasQuote: goose.has_quote,
+      transportMode: getSelectedCheckinTransport(),
+      isPioneer: false,
+    });
+    const btnLabel = dom.btnCheckin.querySelector('.btn-label');
+    if (btnLabel) {
+      btnLabel.textContent = `Als Sammler hinzufügen (+${collectorPts} Pkt.)`;
+    }
+  }
+
   function populateDetailModal(goose) {
     const isQuote = Boolean(goose.has_quote);
     const count = Math.max(1, Number(goose.goose_count) || 1);
-    const pioneerPts = calcGoosePoints(goose, 'pioneer');
-    const collectorPts = calcGoosePoints(goose, 'collector');
+    const pioneerPts = calcFindPoints({
+      gooseCount: count,
+      hasQuote: isQuote,
+      transportMode: goose.transport_mode,
+      isPioneer: true,
+    });
+    const collectorMinPts = calcFindPoints({
+      gooseCount: count,
+      hasQuote: isQuote,
+      transportMode: 'car',
+      isPioneer: false,
+    });
+    const collectorMaxPts = calcFindPoints({
+      gooseCount: count,
+      hasQuote: isQuote,
+      transportMode: 'foot',
+      isPioneer: false,
+    });
+
+    const { photos: galleryPhotos, standardPhoto } = buildGooseGallery(goose);
+    const galleryCount = galleryPhotos.length;
 
     dom.detailTypeBadge.className = `badge ${isQuote ? 'badge-quote' : 'badge-plain'}`;
     dom.detailTypeBadge.textContent = isQuote ? 'Mit Spruch' : 'Ohne Spruch';
@@ -1637,14 +1854,23 @@
       dom.detailYearBadge.classList.add('hidden');
     }
 
-    dom.detailPointsBadge.textContent = `Pionier ${pioneerPts} · Sammler ${collectorPts} Pkt.`;
+    dom.detailPointsBadge.textContent = `Sammler ${collectorMinPts}–${collectorMaxPts} Pkt.`;
 
-    if (goose.photo_url) {
-      dom.detailPhoto.src = goose.photo_url;
+    dom.detailGalleryCount.textContent = String(galleryCount);
+    dom.detailGalleryCountFallback.textContent = String(galleryCount);
+
+    if (standardPhoto?.photoUrl) {
+      dom.detailPhoto.src = standardPhoto.photoUrl;
+      const authorLabel = `@${getUsername(standardPhoto.authorId)}`;
+      dom.detailPhotoCredit.textContent = standardPhoto.isPioneer
+        ? `★ Pionier-Bild · ${authorLabel}`
+        : `★ Sammler-Standardbild (${standardPhoto.upvotes} 👍) · ${authorLabel}`;
       dom.detailPhotoWrap.classList.remove('hidden');
+      dom.btnOpenGalleryFallback.classList.add('hidden');
     } else {
       dom.detailPhoto.src = '';
       dom.detailPhotoWrap.classList.add('hidden');
+      dom.btnOpenGalleryFallback.classList.toggle('hidden', galleryCount === 0);
     }
 
     if (isQuote && goose.quote_text) {
@@ -1656,7 +1882,9 @@
 
     dom.detailTitle.textContent =
       goose.title || (isQuote ? 'Spruch-Gans' : 'Gänse-Graffiti');
-    dom.detailDiscoverer.textContent = `@${getUsername(goose.discovered_by)}`;
+    dom.detailDiscoverer.textContent = `@${getUsername(goose.discovered_by)} (${
+      TRANSPORT_LABELS[normalizeTransport(goose.transport_mode)]
+    })`;
     dom.detailGraffitiYear.textContent = goose.graffiti_year ? String(goose.graffiti_year) : '–';
     dom.detailDate.textContent = formatDateDe(goose.created_at);
     dom.detailMapsLink.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(
@@ -1679,7 +1907,7 @@
         .map(
           (c) =>
             `<span class="sighting-chip">@${escapeHtml(getUsername(c.user_id))} · ${escapeHtml(
-              formatDateDe(c.created_at)
+              TRANSPORT_LABELS[normalizeTransport(c.transport_mode)]
             )}</span>`
         )
         .join('');
@@ -1688,28 +1916,174 @@
     // Status für eingeloggten Nutzer
     const userId = state.user?.id || null;
     const isDiscoverer = Boolean(userId && goose.discovered_by === userId);
-    const hasCheckedIn = Boolean(
-      userId && gooseCheckins.some((c) => c.user_id === userId)
-    );
+    const myCheckin = userId ? gooseCheckins.find((c) => c.user_id === userId) : null;
 
     if (isDiscoverer) {
       dom.detailCheckinArea.classList.add('hidden');
       dom.detailCollectedBadge.textContent = `⭐ Du bist Pionier (+${pioneerPts} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.remove('hidden');
-    } else if (hasCheckedIn) {
+    } else if (myCheckin) {
+      const myEarned = calcFindPoints({
+        gooseCount: count,
+        hasQuote: isQuote,
+        transportMode: myCheckin.transport_mode,
+        isPioneer: false,
+      });
+      const holdsStandard = Boolean(
+        standardPhoto && !standardPhoto.isPioneer && standardPhoto.authorId === userId
+      );
       dom.detailCheckinArea.classList.add('hidden');
-      dom.detailCollectedBadge.textContent = `✓ Als Sammler eingetragen (+${collectorPts} Pkt.)`;
+      dom.detailCollectedBadge.textContent = holdsStandard
+        ? `✓ Als Sammler eingetragen (+${myEarned} Pkt. + 5 Pkt. Standardbild ★)`
+        : `✓ Als Sammler eingetragen (+${myEarned} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.add('hidden');
     } else {
       dom.detailCheckinArea.classList.remove('hidden');
       dom.detailCollectedBadge.classList.add('hidden');
       dom.detailOwnerActions.classList.add('hidden');
-      const btnLabel = dom.btnCheckin.querySelector('.btn-label');
-      if (btnLabel) {
-        btnLabel.textContent = `Als Sammler hinzufügen (+${collectorPts} Pkt.)`;
+      updateCheckinButtonPoints(goose);
+    }
+  }
+
+  function openGalleryModal() {
+    const goose = state.geese.find((g) => g.id === state.selectedGooseId);
+    if (!goose) return;
+    renderGalleryModal(goose);
+    openModal(dom.modalGallery);
+  }
+
+  function renderGalleryModal(goose) {
+    const { photos } = buildGooseGallery(goose);
+    const title = goose.quote_text
+      ? `„${goose.quote_text}“`
+      : goose.title || 'Gänse-Graffiti';
+    dom.gallerySubtitle.textContent = `${title} · ${
+      photos.length === 1 ? '1 Foto' : `${photos.length} Fotos`
+    }`;
+
+    if (photos.length === 0) {
+      dom.galleryList.innerHTML =
+        '<div class="empty-state">Für diese Gans liegen noch keine Fotos vor.</div>';
+      return;
+    }
+
+    dom.galleryList.innerHTML = photos
+      .map((photo) => {
+        const roleLabel = photo.isPioneer ? '⭐ Pionier' : 'Sammler';
+        const standardBadge = photo.isStandard
+          ? '<span class="badge badge-quote">★ Standardbild</span>'
+          : !photo.isPioneer && photo.upvotes < POINTS.STANDARD_PHOTO_MIN_UPVOTES
+          ? `<span class="badge badge-soft">Noch ${
+              POINTS.STANDARD_PHOTO_MIN_UPVOTES - photo.upvotes
+            } 👍 bis Standardbild</span>`
+          : '';
+
+        return `
+          <article class="gallery-card ${photo.isStandard ? 'is-standard' : ''}">
+            <img
+              src="${escapeHtml(photo.photoUrl)}"
+              alt="Foto von ${escapeHtml(getUsername(photo.authorId))}"
+              class="gallery-card-img"
+              data-lightbox-url="${escapeHtml(photo.photoUrl)}"
+              loading="lazy"
+            />
+            <div class="gallery-card-body">
+              <div class="gallery-card-head">
+                <div>
+                  <div class="gallery-card-author">${roleLabel} · @${escapeHtml(
+          getUsername(photo.authorId)
+        )}</div>
+                  <div class="gallery-card-sub">${escapeHtml(formatDateDe(photo.createdAt))}</div>
+                </div>
+                ${standardBadge}
+              </div>
+              <div class="gallery-vote-row">
+                <button
+                  type="button"
+                  class="vote-btn is-up ${photo.myVote === 1 ? 'is-active' : ''}"
+                  data-vote-key="${escapeHtml(photo.photoKey)}"
+                  data-vote-val="1"
+                >
+                  <span>👍 Gut</span>
+                  <span>(${photo.upvotes})</span>
+                </button>
+                <button
+                  type="button"
+                  class="vote-btn is-down ${photo.myVote === -1 ? 'is-active' : ''}"
+                  data-vote-key="${escapeHtml(photo.photoKey)}"
+                  data-vote-val="-1"
+                >
+                  <span>👎 Schlecht</span>
+                  <span>(${photo.downvotes})</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    dom.galleryList.querySelectorAll('[data-lightbox-url]').forEach((img) => {
+      img.addEventListener('click', () => {
+        dom.lightboxImg.src = img.dataset.lightboxUrl;
+        openModal(dom.modalLightbox);
+      });
+    });
+
+    dom.galleryList.querySelectorAll('[data-vote-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        handlePhotoVote(goose.id, btn.dataset.voteKey, Number(btn.dataset.voteVal), btn);
+      });
+    });
+  }
+
+  async function handlePhotoVote(gooseId, photoKey, clickedVote, triggerBtn) {
+    if (!requireLoggedIn('die Qualität von Fotos zu bewerten')) return;
+
+    const existing = state.photoVotes.find(
+      (v) => v.photo_key === photoKey && v.user_id === state.user.id
+    );
+
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    try {
+      if (!state.profile) {
+        await syncCurrentUserProfile();
       }
+
+      if (existing && existing.vote === clickedVote) {
+        const { error } = await state.supabase
+          .from('photo_votes')
+          .delete()
+          .eq('photo_key', photoKey)
+          .eq('user_id', state.user.id);
+        if (error) throw error;
+        showToast('Bewertung entfernt.', 'info', 2000);
+      } else {
+        const { error } = await state.supabase.from('photo_votes').upsert(
+          {
+            goose_id: gooseId,
+            photo_key: photoKey,
+            user_id: state.user.id,
+            vote: clickedVote,
+          },
+          { onConflict: 'photo_key,user_id' }
+        );
+        if (error) throw error;
+        showToast(
+          clickedVote === 1 ? '👍 Gute Qualität bewertet!' : '👎 Schlechte Qualität gemeldet.',
+          'success',
+          2400
+        );
+      }
+
+      await loadAllData(false);
+    } catch (err) {
+      showToast(translateSupabaseError(err), 'error');
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
     }
   }
 
@@ -1756,6 +2130,7 @@
     const goose = state.geese.find((g) => g.id === state.selectedGooseId);
     if (!goose) return;
 
+    const transportMode = getSelectedCheckinTransport();
     setButtonLoading(dom.btnCheckin, true, 'Speichere Check-in…');
 
     try {
@@ -1771,6 +2146,7 @@
       const { error } = await state.supabase.from('checkins').insert({
         goose_id: goose.id,
         user_id: state.user.id,
+        transport_mode: transportMode,
         photo_url: photoUrl,
       });
 
@@ -1779,7 +2155,12 @@
       clearCheckinPhoto();
       await loadAllData(false);
 
-      const pts = calcGoosePoints(goose, 'collector');
+      const pts = calcFindPoints({
+        gooseCount: goose.goose_count,
+        hasQuote: goose.has_quote,
+        transportMode,
+        isPioneer: false,
+      });
       showToast(`Als Sammler hinzugefügt! +${pts} Punkte.`, 'success');
     } catch (err) {
       showToast(translateSupabaseError(err), 'error');
@@ -1840,6 +2221,7 @@
           discoveredCount: 0,
           checkinCount: 0,
           quoteGeeseCount: 0,
+          standardPhotoCount: 0,
           totalGeeseCount: 0,
         });
       }
@@ -1857,7 +2239,20 @@
       if (goose.has_quote) {
         entry.quoteGeeseCount += 1;
       }
-      entry.totalPoints += calcGoosePoints(goose, 'pioneer');
+      entry.totalPoints += calcFindPoints({
+        gooseCount: goose.goose_count,
+        hasQuote: goose.has_quote,
+        transportMode: goose.transport_mode,
+        isPioneer: true,
+      });
+
+      // Standardbild-Bonus (+5 Pkt.) fuer Sammler, die aktuell das Standardbild halten
+      const { standardPhoto } = buildGooseGallery(goose);
+      if (standardPhoto && !standardPhoto.isPioneer && standardPhoto.authorId) {
+        const photoHolder = ensureUser(standardPhoto.authorId);
+        photoHolder.standardPhotoCount += 1;
+        photoHolder.totalPoints += POINTS.COLLECTOR_STANDARD_PHOTO_BONUS;
+      }
     });
 
     state.checkins.forEach((checkin) => {
@@ -1870,7 +2265,12 @@
       if (goose.has_quote) {
         entry.quoteGeeseCount += 1;
       }
-      entry.totalPoints += calcGoosePoints(goose, 'collector');
+      entry.totalPoints += calcFindPoints({
+        gooseCount: goose.goose_count,
+        hasQuote: goose.has_quote,
+        transportMode: checkin.transport_mode,
+        isPioneer: false,
+      });
     });
 
     return Array.from(statsByUser.values()).sort((a, b) => {
@@ -1932,6 +2332,7 @@
                 <span>⭐ ${row.discoveredCount} Pionier</span>
                 <span>✨ ${row.quoteGeeseCount} mit Spruch</span>
                 <span>✓ ${row.checkinCount} Sammler</span>
+                ${row.standardPhotoCount > 0 ? `<span>🖼️ ${row.standardPhotoCount} Standardbild</span>` : ''}
               </div>
             </div>
             <div class="lb-points">
@@ -1979,7 +2380,16 @@
     state.geese.forEach((goose) => {
       if (goose.discovered_by === state.user.id) {
         collectedIds.add(goose.id);
-        myItems.push({ goose, role: 'Pionier', pts: calcGoosePoints(goose, 'pioneer') });
+        myItems.push({
+          goose,
+          role: 'Pionier',
+          pts: calcFindPoints({
+            gooseCount: goose.goose_count,
+            hasQuote: goose.has_quote,
+            transportMode: goose.transport_mode,
+            isPioneer: true,
+          }),
+        });
       }
     });
 
@@ -1988,7 +2398,22 @@
         const goose = state.geese.find((g) => g.id === c.goose_id);
         if (goose) {
           collectedIds.add(goose.id);
-          myItems.push({ goose, role: 'Sammler', pts: calcGoosePoints(goose, 'collector') });
+          const { standardPhoto } = buildGooseGallery(goose);
+          const bonus =
+            standardPhoto && !standardPhoto.isPioneer && standardPhoto.authorId === state.user.id
+              ? POINTS.COLLECTOR_STANDARD_PHOTO_BONUS
+              : 0;
+          myItems.push({
+            goose,
+            role: bonus > 0 ? 'Sammler ★' : 'Sammler',
+            pts:
+              calcFindPoints({
+                gooseCount: goose.goose_count,
+                hasQuote: goose.has_quote,
+                transportMode: c.transport_mode,
+                isPioneer: false,
+              }) + bonus,
+          });
         }
       }
     });
@@ -2004,8 +2429,10 @@
 
     dom.myCollectionList.innerHTML = myItems
       .map(({ goose, role, pts }) => {
-        const thumb = goose.photo_url
-          ? `<img src="${escapeHtml(goose.photo_url)}" alt="" class="collection-thumb" loading="lazy" />`
+        const { standardPhoto } = buildGooseGallery(goose);
+        const previewUrl = standardPhoto?.photoUrl || goose.photo_url;
+        const thumb = previewUrl
+          ? `<img src="${escapeHtml(previewUrl)}" alt="" class="collection-thumb" loading="lazy" />`
           : `<div class="collection-thumb-placeholder ${
               goose.has_quote ? 'is-quote' : 'is-plain'
             }">${goose.has_quote ? '✨' : '🪿'}</div>`;
@@ -2138,6 +2565,9 @@
     dom.formNewGoose.querySelectorAll('input[name="gooseType"]').forEach((radio) => {
       radio.addEventListener('change', syncGooseTypeUI);
     });
+    dom.formNewGoose.querySelectorAll('input[name="newTransport"]').forEach((radio) => {
+      radio.addEventListener('change', syncGooseTypeUI);
+    });
 
     dom.confirmNotDuplicate.addEventListener('change', () => {
       if (dom.confirmNotDuplicate.checked) {
@@ -2184,11 +2614,25 @@
       showToast('Tippe jetzt auf die Karte, um den genauen Standort zu wählen.', 'info');
     });
 
-    // Detail Modal & Check-in
-    dom.detailPhotoWrap.addEventListener('click', () => {
+    // Detail Modal, Galerie & Check-in
+    dom.detailPhotoWrap.addEventListener('click', (event) => {
+      if (event.target.closest('#btn-open-gallery')) return;
       if (!dom.detailPhoto.src) return;
       dom.lightboxImg.src = dom.detailPhoto.src;
       openModal(dom.modalLightbox);
+    });
+
+    dom.btnOpenGallery.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openGalleryModal();
+    });
+    dom.btnOpenGalleryFallback.addEventListener('click', openGalleryModal);
+
+    dom.modalDetail.querySelectorAll('input[name="checkinTransport"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        const goose = state.geese.find((g) => g.id === state.selectedGooseId);
+        if (goose) updateCheckinButtonPoints(goose);
+      });
     });
 
     dom.checkinPhoto.addEventListener('change', handleCheckinPhotoChange);
@@ -2196,7 +2640,8 @@
     dom.btnCheckin.addEventListener('click', handleCheckinClick);
     dom.btnDeleteGoose.addEventListener('click', handleDeleteGoose);
 
-    // Profile & Auth
+    // Konto, Anleitung & Auth
+    dom.btnOpenGuide.addEventListener('click', () => openModal(dom.modalGuide));
     dom.btnProfileLogin.addEventListener('click', () => openAuthModal('login'));
     dom.btnProfileRegister.addEventListener('click', () => openAuthModal('signup'));
     dom.btnChangePassword.addEventListener('click', () => openAuthModal('update-password'));
@@ -2220,7 +2665,14 @@
       });
     });
 
-    [dom.modalNewGoose, dom.modalDetail, dom.modalAuth, dom.modalLightbox].forEach((backdrop) => {
+    [
+      dom.modalNewGoose,
+      dom.modalDetail,
+      dom.modalGallery,
+      dom.modalGuide,
+      dom.modalAuth,
+      dom.modalLightbox,
+    ].forEach((backdrop) => {
       backdrop.addEventListener('click', (event) => {
         if (event.target === backdrop) closeModal(backdrop);
       });
@@ -2228,7 +2680,14 @@
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      [dom.modalLightbox, dom.modalNewGoose, dom.modalDetail, dom.modalAuth].forEach((modal) => {
+      [
+        dom.modalLightbox,
+        dom.modalGallery,
+        dom.modalGuide,
+        dom.modalNewGoose,
+        dom.modalDetail,
+        dom.modalAuth,
+      ].forEach((modal) => {
         if (!modal.classList.contains('hidden')) closeModal(modal);
       });
     });
