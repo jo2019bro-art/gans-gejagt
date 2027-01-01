@@ -68,18 +68,27 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: radial-gradient(circle at top center, #0e3322 0%, var(--brg-outer) 100%);
+  background: var(--brg);
   color: var(--text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 14.5px;
   line-height: 1.45;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 body {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@media (min-width: 460px) {
+  html,
+  body {
+    background: radial-gradient(circle at top center, #0e3322 0%, var(--brg-outer) 100%);
+  }
 }
 
 h1, h2, h3, .brand-name, .stat-value {
@@ -112,17 +121,20 @@ button {
    ========================================================================== */
 
 .app-shell {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--cream);
+  background: var(--brg);
 }
 
 @media (min-width: 460px) {
   .app-shell {
+    position: relative;
+    inset: auto;
     max-width: 430px;
     height: 100vh;
     max-height: 100dvh;
@@ -135,7 +147,7 @@ button {
 }
 
 /* ==========================================================================
-   Top Floating Header (innerhalb des App-Containers)
+   Top Header (buendig mit iPhone Statusbar/Notch – kein Nebel/Spalt oben)
    ========================================================================== */
 
 .top-header {
@@ -144,16 +156,15 @@ button {
   left: 0;
   right: 0;
   z-index: 800;
-  padding: calc(10px + var(--safe-top)) 12px 0;
+  padding: 0;
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
 }
 
 .header-inner,
 .filter-bar,
-.demo-banner,
 .pin-mode-banner {
   pointer-events: auto;
   width: 100%;
@@ -164,13 +175,11 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 11px;
-  background: var(--brg-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(212, 175, 55, 0.36);
-  box-shadow: var(--shadow-md);
-  border-radius: var(--radius-md);
+  padding: calc(10px + var(--safe-top)) 14px 10px;
+  background: var(--brg);
+  border-bottom: 1.5px solid rgba(212, 175, 55, 0.45);
+  box-shadow: var(--shadow-sm);
+  border-radius: 0;
 }
 
 .brand {
@@ -257,7 +266,7 @@ button {
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 0;
+  padding: 8px 12px 4px;
 }
 
 .filter-bar::-webkit-scrollbar {
@@ -377,6 +386,8 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin: 4px 12px 0;
+  width: calc(100% - 24px);
   padding: 9px 12px;
   background: var(--champagne);
   border: 1.5px solid var(--brg);
@@ -423,7 +434,7 @@ button {
   -webkit-overflow-scrolling: touch;
   background: var(--cream);
   color: var(--text);
-  padding: calc(78px + var(--safe-top)) 14px calc(var(--nav-height) + var(--safe-bottom) + 24px);
+  padding: calc(70px + var(--safe-top)) 14px calc(var(--nav-height) + var(--safe-bottom) + 24px);
 }
 
 .app-shell.has-demo-banner .scroll-view {
@@ -763,6 +774,7 @@ button {
   padding-bottom: var(--safe-bottom);
   background: var(--brg);
   border-top: 1px solid rgba(212, 175, 55, 0.35);
+  box-shadow: 0 48px 0 0 var(--brg);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 }
@@ -1340,6 +1352,7 @@ button {
   background: var(--cream-card);
   border: 1.5px solid var(--silver);
   color: var(--brg);
+  font-size: 16px;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
