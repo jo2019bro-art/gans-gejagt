@@ -146,7 +146,11 @@ left join pioneer_stats ps on ps.user_id = p.id
 left join collector_stats cs on cs.user_id = p.id
 order by total_points desc, pioneer_count desc, quote_geese_count desc, p.username asc;
 
-grant select on public.leaderboard to anon, authenticated;
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.geese, public.checkins, public.leaderboard to anon, authenticated;
+grant insert, update on public.profiles to authenticated;
+grant insert, update, delete on public.geese to authenticated;
+grant insert, delete on public.checkins to authenticated;
 
 -- 5. Row Level Security (RLS) aktivieren & Policies setzen
 -- ----------------------------------------------------------------------------
