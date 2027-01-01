@@ -134,6 +134,7 @@
     profileLoggedIn: document.getElementById('profile-logged-in'),
     btnProfileLogin: document.getElementById('btn-profile-login'),
     btnProfileRegister: document.getElementById('btn-profile-register'),
+    btnChangePassword: document.getElementById('btn-change-password'),
     btnLogout: document.getElementById('btn-logout'),
     profileAvatar: document.getElementById('profile-avatar'),
     profileUsername: document.getElementById('profile-username'),
@@ -206,12 +207,23 @@
     // Modal: Auth
     modalAuth: document.getElementById('modal-auth'),
     modalAuthTitle: document.getElementById('modal-auth-title'),
+    authTabsWrap: document.getElementById('auth-tabs'),
     authTabs: Array.from(document.querySelectorAll('.auth-tab')),
+    authModeHint: document.getElementById('auth-mode-hint'),
     formAuth: document.getElementById('form-auth'),
     authUsernameGroup: document.getElementById('auth-username-group'),
     authUsername: document.getElementById('auth-username'),
+    authEmailGroup: document.getElementById('auth-email-group'),
     authEmail: document.getElementById('auth-email'),
+    authPasswordGroup: document.getElementById('auth-password-group'),
+    authPasswordLabel: document.getElementById('auth-password-label'),
     authPassword: document.getElementById('auth-password'),
+    authPasswordConfirmGroup: document.getElementById('auth-password-confirm-group'),
+    authPasswordConfirm: document.getElementById('auth-password-confirm'),
+    authForgotRow: document.getElementById('auth-forgot-row'),
+    btnForgotPassword: document.getElementById('btn-forgot-password'),
+    authBackRow: document.getElementById('auth-back-row'),
+    btnBackToLogin: document.getElementById('btn-back-to-login'),
     btnSubmitAuth: document.getElementById('btn-submit-auth'),
 
     // Lightbox
@@ -332,13 +344,18 @@
       SUPABASE_CONFIG.anonKey.trim()
     );
 
-    state.supabase.auth.onAuthStateChange(async (_event, session) => {
+    state.supabase.auth.onAuthStateChange(async (event, session) => {
       state.user = session?.user ?? null;
       await syncCurrentUserProfile();
       updateAuthUI();
       renderMarkers();
       renderLeaderboard();
       renderProfileView();
+
+      if (event === 'PASSWORD_RECOVERY') {
+        openAuthModal('update-password');
+        showToast('Bitte lege jetzt dein neues Passwort fest.', 'info', 5500);
+      }
     });
   }
 
@@ -405,13 +422,52 @@
   function setAuthMode(mode) {
     state.authMode = mode;
     const isSignup = mode === 'signup';
-    dom.modalAuthTitle.textContent = isSignup ? 'Registrieren' : 'Anmelden';
+    const isLogin = mode === 'login';
+    const isReset = mode === 'reset';
+    const isUpdatePassword = mode === 'update-password';
+
+    const titles = {
+      login: 'Anmelden',
+      signup: 'Registrieren',
+      reset: 'Passwort zurücksetzen',
+      'update-password': 'Neues Passwort festlegen',
+    };
+    const buttonLabels = {
+      login: 'Anmelden',
+      signup: 'Konto erstellen',
+      reset: 'Reset-Link senden',
+      'update-password': 'Neues Passwort speichern',
+    };
+
+    dom.modalAuthTitle.textContent = titles[mode] || 'Anmelden';
+    dom.authTabsWrap.classList.toggle('hidden', isReset || isUpdatePassword);
     dom.authUsernameGroup.classList.toggle('hidden', !isSignup);
+    dom.authEmailGroup.classList.toggle('hidden', isUpdatePassword);
+    dom.authPasswordGroup.classList.toggle('hidden', isReset);
+    dom.authPasswordConfirmGroup.classList.toggle('hidden', !isUpdatePassword);
+    dom.authForgotRow.classList.toggle('hidden', !isLogin);
+    dom.authBackRow.classList.toggle('hidden', !isReset);
+
+    if (isReset) {
+      dom.authModeHint.textContent =
+        'Gib deine E-Mail-Adresse ein. Wir senden dir einen Link zum Zurücksetzen deines Passworts.';
+      dom.authModeHint.classList.remove('hidden');
+    } else if (isUpdatePassword) {
+      dom.authModeHint.textContent = 'Wähle ein neues Passwort mit mindestens 6 Zeichen.';
+      dom.authModeHint.classList.remove('hidden');
+    } else {
+      dom.authModeHint.classList.add('hidden');
+    }
+
     dom.authUsername.required = isSignup;
-    dom.authPassword.autocomplete = isSignup ? 'new-password' : 'current-password';
+    dom.authEmail.required = !isUpdatePassword;
+    dom.authPassword.required = !isReset;
+    dom.authPasswordConfirm.required = isUpdatePassword;
+    dom.authPasswordLabel.textContent = isUpdatePassword ? 'Neues Passwort *' : 'Passwort *';
+    dom.authPassword.autocomplete = isLogin ? 'current-password' : 'new-password';
 
     const label = dom.btnSubmitAuth.querySelector('.btn-label');
-    if (label) label.textContent = isSignup ? 'Konto erstellen' : 'Anmelden';
+    if (label) label.textContent = buttonLabels[mode] || 'Anmelden';
 
     dom.authTabs.forEach((tab) => {
       const active = tab.dataset.authMode === mode;
@@ -425,14 +481,19 @@
 
     const email = dom.authEmail.value.trim();
     const password = dom.authPassword.value;
+    const passwordConfirm = dom.authPasswordConfirm.value;
     const username = dom.authUsername.value.trim();
 
-    if (!email || !email.includes('@')) {
+    if (state.authMode !== 'update-password' && (!email || !email.includes('@'))) {
       showToast('Bitte gib eine gültige E-Mail-Adresse ein.', 'error');
       return;
     }
-    if (password.length < 6) {
+    if (state.authMode !== 'reset' && password.length < 6) {
       showToast('Das Passwort muss mindestens 6 Zeichen lang sein.', 'error');
+      return;
+    }
+    if (state.authMode === 'update-password' && password !== passwordConfirm) {
+      showToast('Die beiden Passwörter stimmen nicht überein.', 'error');
       return;
     }
     if (state.authMode === 'signup' && (username.length < 2 || username.length > 32)) {
@@ -440,15 +501,44 @@
       return;
     }
 
-    setButtonLoading(
-      dom.btnSubmitAuth,
-      true,
-      state.authMode === 'signup' ? 'Erstelle Konto…' : 'Melde an…'
-    );
+    const loadingTexts = {
+      login: 'Melde an…',
+      signup: 'Erstelle Konto…',
+      reset: 'Sende Reset-Link…',
+      'update-password': 'Speichere Passwort…',
+    };
+
+    setButtonLoading(dom.btnSubmitAuth, true, loadingTexts[state.authMode] || 'Bitte warten…');
 
     try {
       if (!state.supabase) {
         throw new Error('Supabase ist nicht verbunden. Bitte Seite neu laden.');
+      }
+
+      if (state.authMode === 'reset') {
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await state.supabase.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) throw error;
+
+        closeModal(dom.modalAuth);
+        showToast(
+          'Reset-Link gesendet! Bitte prüfe dein E-Mail-Postfach (auch den Spam-Ordner).',
+          'success',
+          6500
+        );
+        return;
+      }
+
+      if (state.authMode === 'update-password') {
+        const { error } = await state.supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        if (window.location.hash.includes('type=recovery') || window.location.search.includes('code=')) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        closeModal(dom.modalAuth);
+        showToast('Dein Passwort wurde erfolgreich aktualisiert!', 'success');
+        return;
       }
 
       if (state.authMode === 'signup') {
@@ -2059,11 +2149,14 @@
     // Profile & Auth
     dom.btnProfileLogin.addEventListener('click', () => openAuthModal('login'));
     dom.btnProfileRegister.addEventListener('click', () => openAuthModal('signup'));
+    dom.btnChangePassword.addEventListener('click', () => openAuthModal('update-password'));
     dom.btnLogout.addEventListener('click', handleLogout);
 
     dom.authTabs.forEach((tab) => {
       tab.addEventListener('click', () => setAuthMode(tab.dataset.authMode));
     });
+    dom.btnForgotPassword.addEventListener('click', () => setAuthMode('reset'));
+    dom.btnBackToLogin.addEventListener('click', () => setAuthMode('login'));
     dom.formAuth.addEventListener('submit', handleAuthSubmit);
 
     // Modals schließen (Buttons, Backdrop, Escape)

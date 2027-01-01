@@ -200,7 +200,10 @@
                 <h2 id="profile-username">@jaeger</h2>
                 <p id="profile-email" class="muted"></p>
               </div>
-              <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">Abmelden</button>
+              <div class="profile-hero-actions">
+                <button id="btn-change-password" type="button" class="btn btn-ghost btn-sm">Passwort</button>
+                <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">Abmelden</button>
+              </div>
             </div>
 
             <div class="stats-grid stats-grid-4">
@@ -516,10 +519,12 @@
       </div>
 
       <div class="sheet-body">
-        <div class="auth-tabs" role="tablist">
+        <div id="auth-tabs" class="auth-tabs" role="tablist">
           <button type="button" class="auth-tab is-active" data-auth-mode="login" role="tab" aria-selected="true">Anmelden</button>
           <button type="button" class="auth-tab" data-auth-mode="signup" role="tab" aria-selected="false">Registrieren</button>
         </div>
+
+        <p id="auth-mode-hint" class="auth-mode-hint hidden"></p>
 
         <form id="form-auth" novalidate>
           <div id="auth-username-group" class="form-group hidden">
@@ -535,7 +540,7 @@
             />
           </div>
 
-          <div class="form-group">
+          <div id="auth-email-group" class="form-group">
             <label for="auth-email" class="form-label">E-Mail *</label>
             <input
               type="email"
@@ -547,8 +552,8 @@
             />
           </div>
 
-          <div class="form-group">
-            <label for="auth-password" class="form-label">Passwort *</label>
+          <div id="auth-password-group" class="form-group">
+            <label for="auth-password" id="auth-password-label" class="form-label">Passwort *</label>
             <input
               type="password"
               id="auth-password"
@@ -560,10 +565,30 @@
             />
           </div>
 
+          <div id="auth-password-confirm-group" class="form-group hidden">
+            <label for="auth-password-confirm" class="form-label">Neues Passwort wiederholen *</label>
+            <input
+              type="password"
+              id="auth-password-confirm"
+              class="form-input"
+              autocomplete="new-password"
+              minlength="6"
+              placeholder="Passwort erneut eingeben"
+            />
+          </div>
+
+          <div id="auth-forgot-row" class="auth-link-row">
+            <button type="button" id="btn-forgot-password" class="auth-text-link">Passwort vergessen?</button>
+          </div>
+
           <button type="submit" id="btn-submit-auth" class="btn btn-primary btn-full btn-lg">
             <span class="btn-spinner hidden" aria-hidden="true"></span>
             <span class="btn-label">Anmelden</span>
           </button>
+
+          <div id="auth-back-row" class="auth-link-row auth-link-center hidden">
+            <button type="button" id="btn-back-to-login" class="auth-text-link">← Zurück zum Anmelden</button>
+          </div>
         </form>
       </div>
     </div>
