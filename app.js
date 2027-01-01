@@ -6,11 +6,11 @@
   'use strict';
 
   // --------------------------------------------------------------------------
-  // 1. Konfiguration (Supabase Project URL & Anon Key hier eintragen)
+  // 1. Konfiguration (Live Supabase-Backend)
   // --------------------------------------------------------------------------
   const SUPABASE_CONFIG = {
-    url: '[HIER URL]',
-    anonKey: '[HIER KEY]',
+    url: 'https://xhbrcjoejtmzgtnfgidi.supabase.co',
+    anonKey: 'sb_publishable_k6OF_sJhpjvwulfFYzb7sA_Sl1gkKgK',
     bucket: 'goose-photos',
   };
 
@@ -22,26 +22,46 @@
 
   const IMAGE_MAX_PX = 1000;
   const IMAGE_JPEG_QUALITY = 0.75;
-  const LOCAL_STORAGE_KEY = 'gans_gejagt_local_store_v1';
 
   const POINTS = {
-    PLAIN_DISCOVER: 2,
-    PLAIN_CHECKIN: 1,
-    QUOTE_DISCOVER: 4,
-    QUOTE_CHECKIN: 2,
+    PIONEER_BASE: 10,
+    COLLECTOR_BASE: 1,
+    QUOTE_MULTIPLIER: 2,
   };
+
+  const NEARBY_WARNING_RADIUS_M = 100;
+  const GOOSE_COUNT_MIN = 1;
+  const GOOSE_COUNT_MAX = 20;
+  const WHEEL_ITEM_HEIGHT = 36;
+
+  function calcGoosePoints(goose, role = 'pioneer') {
+    const count = Math.max(1, Number(goose?.goose_count) || 1);
+    const base = role === 'pioneer' ? POINTS.PIONEER_BASE : POINTS.COLLECTOR_BASE;
+    const quoteFactor = goose?.has_quote ? POINTS.QUOTE_MULTIPLIER : 1;
+    return base * count * quoteFactor;
+  }
+
+  function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371000;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
 
   // --------------------------------------------------------------------------
   // 2. App-State
   // --------------------------------------------------------------------------
   const state = {
     supabase: null,
-    isDemoMode: false,
     user: null,
     profile: null,
     profilesById: new Map(),
     geese: [],
-    sightings: [],
+    checkins: [],
     activeView: 'map',
     activeFilter: 'all', // 'all' | 'quote' | 'plain'
     authMode: 'login', // 'login' | 'signup'
@@ -60,75 +80,13 @@
     newGooseCoords: null, // { lat, lng, source }
     newGoosePhoto: null, // { blob, previewUrl, originalSize, compressedSize, width, height }
     detectedExifGps: null, // { lat, lng }
+    newGooseCount: 1,
+    nearbyGeese: [], // [{ goose, distanceMeters }]
 
     // Detail / Check-in
     selectedGooseId: null,
     checkinPhoto: null,
   };
-
-  // Demo-Daten (nur aktiv, solange [HIER URL] / [HIER KEY] Platzhalter sind)
-  const DEMO_PROFILES = [
-    { id: 'demo-u1', username: 'SiegburgScout' },
-    { id: 'demo-u2', username: 'HennefHunter' },
-    { id: 'demo-u3', username: 'AggerSprayer' },
-  ];
-
-  const DEMO_GEESE = [
-    {
-      id: 'demo-g1',
-      discovered_by: 'demo-u1',
-      lat: 50.7968,
-      lng: 7.2036,
-      has_quote: true,
-      quote_text: 'Gans oder gar nicht!',
-      title: 'Unterführung Bahnhof Siegburg',
-      description: null,
-      photo_url: null,
-      created_at: '2026-12-28T11:20:00Z',
-    },
-    {
-      id: 'demo-g2',
-      discovered_by: 'demo-u2',
-      lat: 50.7764,
-      lng: 7.2835,
-      has_quote: false,
-      quote_text: null,
-      title: 'Stromkasten Hennef Marktplatz',
-      description: null,
-      photo_url: null,
-      created_at: '2026-12-29T14:45:00Z',
-    },
-    {
-      id: 'demo-g3',
-      discovered_by: 'demo-u1',
-      lat: 50.7921,
-      lng: 7.2248,
-      has_quote: true,
-      quote_text: 'Mach mal gans entspannt!',
-      title: 'Brückenpfeiler Siegbrücke',
-      description: null,
-      photo_url: null,
-      created_at: '2026-12-30T09:10:00Z',
-    },
-    {
-      id: 'demo-g4',
-      discovered_by: 'demo-u3',
-      lat: 50.8022,
-      lng: 7.2089,
-      has_quote: false,
-      quote_text: null,
-      title: 'Mauer am Michaelsberg-Aufgang',
-      description: null,
-      photo_url: null,
-      created_at: '2026-12-30T16:30:00Z',
-    },
-  ];
-
-  const DEMO_SIGHTINGS = [
-    { id: 'demo-s1', goose_id: 'demo-g1', user_id: 'demo-u2', photo_url: null, created_at: '2026-12-29T10:00:00Z' },
-    { id: 'demo-s2', goose_id: 'demo-g1', user_id: 'demo-u3', photo_url: null, created_at: '2026-12-30T12:15:00Z' },
-    { id: 'demo-s3', goose_id: 'demo-g2', user_id: 'demo-u1', photo_url: null, created_at: '2026-12-30T15:00:00Z' },
-  ];
 
   // --------------------------------------------------------------------------
   // 3. DOM-Referenzen
@@ -137,8 +95,6 @@
     loadingOverlay: document.getElementById('loading-overlay'),
     loadingMessage: document.getElementById('loading-message'),
     toastContainer: document.getElementById('toast-container'),
-    demoBanner: document.getElementById('demo-banner'),
-    btnDismissDemo: document.getElementById('btn-dismiss-demo'),
     pinModeBanner: document.getElementById('pin-mode-banner'),
     btnCancelPinMode: document.getElementById('btn-cancel-pin-mode'),
 
@@ -196,6 +152,10 @@
     newLocCoords: document.getElementById('new-loc-coords'),
     btnUseLiveGps: document.getElementById('btn-use-live-gps'),
     btnPickOnMap: document.getElementById('btn-pick-on-map'),
+    nearbyWarningBox: document.getElementById('nearby-warning-box'),
+    nearbyWarningList: document.getElementById('nearby-warning-list'),
+    nearbyConfirmLabel: document.getElementById('nearby-confirm-label'),
+    confirmNotDuplicate: document.getElementById('confirm-not-duplicate'),
     newPhotoDropzone: document.getElementById('new-photo-dropzone'),
     newGoosePhoto: document.getElementById('new-goose-photo'),
     newPhotoPlaceholder: document.getElementById('new-photo-placeholder'),
@@ -206,20 +166,28 @@
     exifGpsBanner: document.getElementById('exif-gps-banner'),
     exifGpsCoords: document.getElementById('exif-gps-coords'),
     btnApplyExifGps: document.getElementById('btn-apply-exif-gps'),
+    gooseCountWheel: document.getElementById('goose-count-wheel'),
+    gooseCountPointsHint: document.getElementById('goose-count-points-hint'),
+    btnCountDec: document.getElementById('btn-count-dec'),
+    btnCountInc: document.getElementById('btn-count-inc'),
     quoteFieldGroup: document.getElementById('quote-field-group'),
     newGooseQuote: document.getElementById('new-goose-quote'),
+    newGooseYear: document.getElementById('new-goose-year'),
     newGooseTitle: document.getElementById('new-goose-title'),
     btnSubmitGoose: document.getElementById('btn-submit-goose'),
 
     // Modal: Detail / Check-in
     modalDetail: document.getElementById('modal-goose-detail'),
     detailTypeBadge: document.getElementById('detail-type-badge'),
+    detailCountBadge: document.getElementById('detail-count-badge'),
+    detailYearBadge: document.getElementById('detail-year-badge'),
     detailPointsBadge: document.getElementById('detail-points-badge'),
     detailPhotoWrap: document.getElementById('detail-photo-wrap'),
     detailPhoto: document.getElementById('detail-photo'),
     detailQuote: document.getElementById('detail-quote'),
     detailTitle: document.getElementById('detail-title'),
     detailDiscoverer: document.getElementById('detail-discoverer'),
+    detailGraffitiYear: document.getElementById('detail-graffiti-year'),
     detailDate: document.getElementById('detail-date'),
     detailMapsLink: document.getElementById('detail-maps-link'),
     detailCheckinArea: document.getElementById('detail-checkin-area'),
@@ -350,106 +318,12 @@
     }
   }
 
-  function isSupabaseConfigured() {
-    const { url, anonKey } = SUPABASE_CONFIG;
-    if (!url || !anonKey) return false;
-    if (url.includes('[HIER') || anonKey.includes('[HIER')) return false;
-    return /^https:\/\/.+/i.test(url.trim()) && anonKey.trim().length > 20;
-  }
-
-  // --------------------------------------------------------------------------
-  // 4b. Lokaler Testmodus-Speicher (localStorage Fallback ohne Supabase)
-  // --------------------------------------------------------------------------
-  function createInitialLocalStore() {
-    return {
-      users: [],
-      sessionUserId: null,
-      profiles: DEMO_PROFILES.map((p) => ({ ...p })),
-      geese: DEMO_GEESE.map((g) => ({ ...g })),
-      sightings: DEMO_SIGHTINGS.map((s) => ({ ...s })),
-    };
-  }
-
-  function loadLocalStore() {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (!raw) {
-        const fresh = createInitialLocalStore();
-        window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
-        return fresh;
-      }
-      const parsed = JSON.parse(raw);
-      return {
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        sessionUserId: parsed.sessionUserId || null,
-        profiles: Array.isArray(parsed.profiles) ? parsed.profiles : DEMO_PROFILES.map((p) => ({ ...p })),
-        geese: Array.isArray(parsed.geese) ? parsed.geese : DEMO_GEESE.map((g) => ({ ...g })),
-        sightings: Array.isArray(parsed.sightings) ? parsed.sightings : DEMO_SIGHTINGS.map((s) => ({ ...s })),
-      };
-    } catch {
-      return createInitialLocalStore();
-    }
-  }
-
-  function saveLocalStore(store) {
-    try {
-      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(store));
-    } catch (err) {
-      if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
-        throw new Error(
-          'Lokaler Browser-Speicher ist voll. Bitte lösche eine ältere Test-Gans oder wähle ein kleineres Foto.'
-        );
-      }
-      throw new Error('Lokale Daten konnten nicht im Browser gespeichert werden.');
-    }
-  }
-
-  function blobToDataUrl(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Foto konnte nicht als Data-URL gelesen werden.'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  function restoreLocalSession() {
-    const store = loadLocalStore();
-    if (!store.sessionUserId) {
-      state.user = null;
-      state.profile = null;
-      return;
-    }
-    const foundUser = store.users.find((u) => u.id === store.sessionUserId);
-    if (!foundUser) {
-      store.sessionUserId = null;
-      saveLocalStore(store);
-      state.user = null;
-      state.profile = null;
-      return;
-    }
-    state.user = {
-      id: foundUser.id,
-      email: foundUser.email,
-      user_metadata: { username: foundUser.username },
-    };
-    state.profile = { id: foundUser.id, username: foundUser.username };
-  }
-
   // --------------------------------------------------------------------------
   // 5. Supabase Initialisierung & Auth
   // --------------------------------------------------------------------------
   function initSupabase() {
-    if (!isSupabaseConfigured()) {
-      state.isDemoMode = true;
-      dom.demoBanner.classList.remove('hidden');
-      document.getElementById('app').classList.add('has-demo-banner');
-      return;
-    }
-
     if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-      state.isDemoMode = true;
-      showToast('Supabase SDK konnte nicht geladen werden. Vorschau-Modus aktiv.', 'warning');
+      showToast('Supabase SDK konnte nicht geladen werden. Bitte prüfe deine Internetverbindung.', 'error', 6500);
       return;
     }
 
@@ -466,6 +340,14 @@
       renderLeaderboard();
       renderProfileView();
     });
+  }
+
+  function extractStoragePathFromPublicUrl(publicUrl) {
+    if (!publicUrl || typeof publicUrl !== 'string') return null;
+    const marker = `/storage/v1/object/public/${SUPABASE_CONFIG.bucket}/`;
+    const idx = publicUrl.indexOf(marker);
+    if (idx < 0) return null;
+    return decodeURIComponent(publicUrl.slice(idx + marker.length));
   }
 
   async function syncCurrentUserProfile() {
@@ -565,64 +447,22 @@
     );
 
     try {
-      if (state.isDemoMode) {
-        const store = loadLocalStore();
-        const normalizedEmail = email.toLowerCase();
-
-        if (state.authMode === 'signup') {
-          if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-            throw new Error('Diese E-Mail-Adresse ist bereits registriert.');
-          }
-          if (store.profiles.some((p) => p.username.toLowerCase() === username.toLowerCase())) {
-            throw new Error('Dieser Username ist leider schon vergeben.');
-          }
-
-          const newUser = {
-            id: `local-u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            email: normalizedEmail,
-            password,
-            username,
-            created_at: new Date().toISOString(),
-          };
-          store.users.push(newUser);
-          store.profiles.push({ id: newUser.id, username: newUser.username });
-          store.sessionUserId = newUser.id;
-          saveLocalStore(store);
-
-          state.user = {
-            id: newUser.id,
-            email: newUser.email,
-            user_metadata: { username: newUser.username },
-          };
-          state.profile = { id: newUser.id, username: newUser.username };
-          await loadAllData(false);
-          closeModal(dom.modalAuth);
-          showToast(`Willkommen auf der Jagd, @${newUser.username}!`, 'success');
-        } else {
-          const matchedUser = store.users.find(
-            (u) => u.email.toLowerCase() === normalizedEmail && u.password === password
-          );
-          if (!matchedUser) {
-            throw new Error('E-Mail oder Passwort ist falsch.');
-          }
-
-          store.sessionUserId = matchedUser.id;
-          saveLocalStore(store);
-
-          state.user = {
-            id: matchedUser.id,
-            email: matchedUser.email,
-            user_metadata: { username: matchedUser.username },
-          };
-          state.profile = { id: matchedUser.id, username: matchedUser.username };
-          await loadAllData(false);
-          closeModal(dom.modalAuth);
-          showToast(`Willkommen zurück, @${matchedUser.username}!`, 'success');
-        }
-        return;
+      if (!state.supabase) {
+        throw new Error('Supabase ist nicht verbunden. Bitte Seite neu laden.');
       }
 
       if (state.authMode === 'signup') {
+        // Vorab pruefen, ob Username bereits vergeben ist
+        const { data: existingProfile } = await state.supabase
+          .from('profiles')
+          .select('id')
+          .ilike('username', username)
+          .maybeSingle();
+
+        if (existingProfile) {
+          throw new Error('Dieser Username ist leider schon vergeben.');
+        }
+
         const { data, error } = await state.supabase.auth.signUp({
           email,
           password,
@@ -645,9 +485,9 @@
         } else {
           closeModal(dom.modalAuth);
           showToast(
-            'Registrierung erfolgreich! Bitte bestätige ggf. deine E-Mail-Adresse und melde dich an.',
+            'Registrierung erfolgreich! Bitte bestätige ggf. deine E-Mail-Adresse und melde dich danach an.',
             'success',
-            6000
+            6500
           );
         }
       } else {
@@ -672,20 +512,6 @@
   }
 
   async function handleLogout() {
-    if (state.isDemoMode) {
-      const store = loadLocalStore();
-      store.sessionUserId = null;
-      saveLocalStore(store);
-      state.user = null;
-      state.profile = null;
-      updateAuthUI();
-      renderMarkers();
-      renderLeaderboard();
-      renderProfileView();
-      showToast('Erfolgreich abgemeldet.', 'info');
-      return;
-    }
-
     if (!state.supabase) return;
     try {
       const { error } = await state.supabase.auth.signOut();
@@ -704,6 +530,10 @@
 
   function translateSupabaseError(err) {
     const msg = (err?.message || '').toLowerCase();
+    const code = err?.code || '';
+    if (code === 'PGRST205' || code === '42P01' || msg.includes('could not find the table')) {
+      return 'Supabase-Tabellen fehlen noch – bitte führe zuerst supabase_setup.sql im Supabase SQL Editor aus.';
+    }
     if (msg.includes('invalid login credentials')) {
       return 'E-Mail oder Passwort ist falsch.';
     }
@@ -713,54 +543,57 @@
     if (msg.includes('user already registered')) {
       return 'Diese E-Mail-Adresse ist bereits registriert.';
     }
+    if (msg.includes('rate limit') || err?.status === 429) {
+      return 'Zu viele Anfragen in kurzer Zeit – bitte warte kurz und versuche es erneut.';
+    }
     if (msg.includes('profiles_username_key') || (msg.includes('duplicate') && msg.includes('username'))) {
       return 'Dieser Username ist leider schon vergeben.';
     }
-    if (err?.code === '23505' || msg.includes('sightings_goose_user_unique')) {
+    if (code === '23505' || msg.includes('checkins_goose_user_unique')) {
       return 'Diese Gans ist bereits in deiner Sammlung!';
     }
     if (msg.includes('row-level security') || msg.includes('permission denied')) {
-      return 'Keine Berechtigung – bitte stelle sicher, dass du eingeloggt bist und die RLS-Policies aktiv sind.';
+      return 'Keine Berechtigung – bitte stelle sicher, dass du eingeloggt bist und supabase_setup.sql ausgeführt wurde.';
     }
     if (msg.includes('bucket not found')) {
-      return `Storage-Bucket "${SUPABASE_CONFIG.bucket}" wurde in Supabase noch nicht angelegt.`;
+      return `Storage-Bucket "${SUPABASE_CONFIG.bucket}" fehlt noch – bitte supabase_setup.sql in Supabase ausführen.`;
     }
     return err?.message || 'Ein unerwarteter Fehler ist aufgetreten.';
   }
 
   // --------------------------------------------------------------------------
-  // 6. Daten laden (Öffentlich lesbar: profiles, geese, sightings)
+  // 6. Daten laden (Öffentlich lesbar: profiles, geese, checkins)
   // --------------------------------------------------------------------------
   async function loadAllData(showSpinner = true) {
+    if (!state.supabase) return;
     if (showSpinner) setGlobalLoading(true, 'Lade Gänse in Siegburg & Hennef…');
 
     try {
-      if (state.isDemoMode) {
-        const store = loadLocalStore();
-        state.profilesById = new Map(store.profiles.map((p) => [p.id, p]));
-        state.geese = [...store.geese];
-        state.sightings = [...store.sightings];
-      } else {
-        const [profilesRes, geeseRes, sightingsRes] = await Promise.all([
-          state.supabase.from('profiles').select('id, username'),
-          state.supabase
-            .from('geese')
-            .select('id, discovered_by, lat, lng, has_quote, quote_text, title, description, photo_url, created_at')
-            .order('created_at', { ascending: false }),
-          state.supabase
-            .from('sightings')
-            .select('id, goose_id, user_id, photo_url, created_at')
-            .order('created_at', { ascending: false }),
-        ]);
+      const [profilesRes, geeseRes, checkinsRes] = await Promise.all([
+        state.supabase.from('profiles').select('id, username'),
+        state.supabase
+          .from('geese')
+          .select(
+            'id, discovered_by, lat, lng, has_quote, quote_text, goose_count, graffiti_year, title, description, photo_url, created_at'
+          )
+          .order('created_at', { ascending: false }),
+        state.supabase
+          .from('checkins')
+          .select('id, goose_id, user_id, photo_url, created_at')
+          .order('created_at', { ascending: false }),
+      ]);
 
-        if (profilesRes.error) throw profilesRes.error;
-        if (geeseRes.error) throw geeseRes.error;
-        if (sightingsRes.error) throw sightingsRes.error;
+      if (profilesRes.error) throw profilesRes.error;
+      if (geeseRes.error) throw geeseRes.error;
+      if (checkinsRes.error) throw checkinsRes.error;
 
-        state.profilesById = new Map((profilesRes.data || []).map((p) => [p.id, p]));
-        state.geese = geeseRes.data || [];
-        state.sightings = sightingsRes.data || [];
-      }
+      state.profilesById = new Map((profilesRes.data || []).map((p) => [p.id, p]));
+      state.geese = (geeseRes.data || []).map((g) => ({
+        ...g,
+        goose_count: Math.max(1, Number(g.goose_count) || 1),
+        graffiti_year: g.graffiti_year ?? null,
+      }));
+      state.checkins = checkinsRes.data || [];
 
       updateFilterCounts();
       renderMarkers();
@@ -777,9 +610,11 @@
           closeModal(dom.modalDetail);
         }
       }
+      return true;
     } catch (err) {
       console.error('Fehler beim Laden der Daten:', err);
       showToast(`Daten konnten nicht geladen werden: ${translateSupabaseError(err)}`, 'error');
+      return false;
     } finally {
       if (showSpinner) setGlobalLoading(false);
     }
@@ -916,7 +751,7 @@
     dom.mapEl.addEventListener('touchcancel', clearTimer, { passive: true });
   }
 
-  function createGooseIcon(hasQuote, isCollectedByMe) {
+  function createGooseIcon(hasQuote, isCollectedByMe, gooseCount = 1) {
     const typeClass = hasQuote ? 'is-quote' : 'is-plain';
     const svgContent = hasQuote
       ? `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
@@ -926,6 +761,11 @@
       : `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
            <path d="M14.5 4.2c1.6 0 2.8 1 2.8 2.4 0 .6-.2 1.1-.6 1.5l2.5.8-2.6 1c-.4 1-.6 2.1-.6 3.5 0 2.8-2.4 4.8-6.4 4.8-3.4 0-5.4-1.5-5.4-3.7 0-2.3 2.3-3.5 5.6-3.3 1.2.1 2.2.4 2.9.9.2-2.2.1-4 .3-5.4.2-1.5.9-2.5 1.5-2.5z"/>
          </svg>`;
+
+    const countBadge =
+      gooseCount > 1
+        ? `<span class="goose-pin-count" title="${gooseCount} Gänse auf dem Graffiti">${gooseCount}×</span>`
+        : '';
 
     const checkBadge = isCollectedByMe
       ? '<span class="goose-pin-check" title="In deiner Sammlung">✓</span>'
@@ -938,6 +778,7 @@
           <div class="goose-pin-head">
             <span class="goose-pin-icon">${svgContent}</span>
           </div>
+          ${countBadge}
           ${checkBadge}
         </div>
       `,
@@ -949,7 +790,7 @@
   function isGooseCollectedByUser(goose, userId) {
     if (!userId) return false;
     if (goose.discovered_by === userId) return true;
-    return state.sightings.some((s) => s.goose_id === goose.id && s.user_id === userId);
+    return state.checkins.some((c) => c.goose_id === goose.id && c.user_id === userId);
   }
 
   function renderMarkers() {
@@ -966,8 +807,9 @@
 
     filtered.forEach((goose) => {
       const collected = isGooseCollectedByUser(goose, userId);
+      const count = Math.max(1, Number(goose.goose_count) || 1);
       const marker = L.marker([goose.lat, goose.lng], {
-        icon: createGooseIcon(Boolean(goose.has_quote), collected),
+        icon: createGooseIcon(Boolean(goose.has_quote), collected, count),
         title: goose.quote_text || goose.title || 'Gänse-Graffiti',
       });
 
@@ -1284,13 +1126,159 @@
     dom.newLocSource.textContent = source;
     dom.newLocCoords.textContent = formatCoords(lat, lng);
     showTempPin(lat, lng);
+    checkNearbyGeeseWarning(lat, lng);
+  }
+
+  function checkNearbyGeeseWarning(lat, lng) {
+    const nearby = state.geese
+      .map((goose) => ({
+        goose,
+        distanceMeters: haversineDistanceMeters(lat, lng, goose.lat, goose.lng),
+      }))
+      .filter((item) => item.distanceMeters <= NEARBY_WARNING_RADIUS_M)
+      .sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    state.nearbyGeese = nearby;
+    dom.confirmNotDuplicate.checked = false;
+    dom.nearbyConfirmLabel.classList.remove('is-invalid');
+
+    if (nearby.length === 0) {
+      dom.nearbyWarningBox.classList.add('hidden');
+      dom.nearbyWarningList.innerHTML = '';
+      return;
+    }
+
+    dom.nearbyWarningList.innerHTML = nearby
+      .slice(0, 3)
+      .map(({ goose, distanceMeters }) => {
+        const distLabel = Math.max(1, Math.round(distanceMeters));
+        const name = goose.quote_text
+          ? `„${goose.quote_text}“`
+          : goose.title || (goose.has_quote ? 'Spruch-Gans' : 'Gänse-Graffiti');
+        const count = Math.max(1, Number(goose.goose_count) || 1);
+        const yearPart = goose.graffiti_year ? ` · Jahr ${goose.graffiti_year}` : '';
+        return `
+          <div class="nearby-item">
+            <div class="nearby-item-info">
+              <strong>${escapeHtml(name)}</strong>
+              <small>ca. ${distLabel} m entfernt · ${count} ${count === 1 ? 'Gans' : 'Gänse'}${escapeHtml(yearPart)}</small>
+            </div>
+            <button type="button" class="nearby-open-btn" data-nearby-goose="${escapeHtml(goose.id)}">
+              Das ist sie →
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    dom.nearbyWarningList.querySelectorAll('[data-nearby-goose]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.nearbyGoose;
+        closeModal(dom.modalNewGoose);
+        openDetailModal(targetId);
+      });
+    });
+
+    dom.nearbyWarningBox.classList.remove('hidden');
+  }
+
+  function initGooseCountWheel() {
+    if (!dom.gooseCountWheel) return;
+    const itemsHtml = [];
+    for (let i = GOOSE_COUNT_MIN; i <= GOOSE_COUNT_MAX; i += 1) {
+      itemsHtml.push(
+        `<button type="button" class="wheel-item ${i === 1 ? 'is-selected' : ''}" data-count="${i}">${i} ${
+          i === 1 ? 'Gans' : 'Gänse'
+        }</button>`
+      );
+    }
+    dom.gooseCountWheel.innerHTML = itemsHtml.join('');
+
+    const itemButtons = Array.from(dom.gooseCountWheel.querySelectorAll('.wheel-item'));
+    itemButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setGooseCount(Number(btn.dataset.count), true);
+      });
+    });
+
+    let scrollSyncTimer = null;
+    dom.gooseCountWheel.addEventListener(
+      'scroll',
+      () => {
+        const idx = Math.round(dom.gooseCountWheel.scrollTop / WHEEL_ITEM_HEIGHT);
+        const clamped = Math.min(GOOSE_COUNT_MAX, Math.max(GOOSE_COUNT_MIN, idx + 1));
+        if (clamped !== state.newGooseCount) {
+          state.newGooseCount = clamped;
+          updateWheelSelectionUI();
+          syncGooseTypeUI();
+        }
+        if (scrollSyncTimer) window.clearTimeout(scrollSyncTimer);
+        scrollSyncTimer = window.setTimeout(() => {
+          dom.gooseCountWheel.scrollTo({
+            top: (state.newGooseCount - 1) * WHEEL_ITEM_HEIGHT,
+            behavior: 'smooth',
+          });
+        }, 90);
+      },
+      { passive: true }
+    );
+
+    // Maus-Scrollrad bewegt präzise um +/- 1 Gans
+    dom.gooseCountWheel.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        const delta = event.deltaY > 0 ? 1 : -1;
+        setGooseCount(state.newGooseCount + delta, true);
+      },
+      { passive: false }
+    );
+
+    dom.gooseCountWheel.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        setGooseCount(state.newGooseCount + 1, true);
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setGooseCount(state.newGooseCount - 1, true);
+      }
+    });
+
+    dom.btnCountDec.addEventListener('click', () => setGooseCount(state.newGooseCount - 1, true));
+    dom.btnCountInc.addEventListener('click', () => setGooseCount(state.newGooseCount + 1, true));
+  }
+
+  function setGooseCount(value, smooth = false) {
+    const clamped = Math.min(GOOSE_COUNT_MAX, Math.max(GOOSE_COUNT_MIN, Math.round(value)));
+    state.newGooseCount = clamped;
+    updateWheelSelectionUI();
+    if (dom.gooseCountWheel) {
+      dom.gooseCountWheel.scrollTo({
+        top: (clamped - 1) * WHEEL_ITEM_HEIGHT,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    }
+    syncGooseTypeUI();
+  }
+
+  function updateWheelSelectionUI() {
+    if (!dom.gooseCountWheel) return;
+    dom.gooseCountWheel.setAttribute('aria-valuenow', String(state.newGooseCount));
+    dom.gooseCountWheel.querySelectorAll('.wheel-item').forEach((btn) => {
+      btn.classList.toggle('is-selected', Number(btn.dataset.count) === state.newGooseCount);
+    });
   }
 
   function resetNewGooseForm() {
     dom.formNewGoose.reset();
     clearNewGoosePhoto();
     state.detectedExifGps = null;
+    state.nearbyGeese = [];
+    dom.nearbyWarningBox.classList.add('hidden');
+    dom.confirmNotDuplicate.checked = false;
+    dom.nearbyConfirmLabel.classList.remove('is-invalid');
     dom.exifGpsBanner.classList.add('hidden');
+    setGooseCount(1, false);
     syncGooseTypeUI();
   }
 
@@ -1315,10 +1303,17 @@
     dom.quoteFieldGroup.classList.toggle('hidden', !isQuote);
     dom.newGooseQuote.required = isQuote;
 
+    const previewGoose = { has_quote: isQuote, goose_count: state.newGooseCount };
+    const pioneerPts = calcGoosePoints(previewGoose, 'pioneer');
+    const collectorPts = calcGoosePoints(previewGoose, 'collector');
+
+    if (dom.gooseCountPointsHint) {
+      dom.gooseCountPointsHint.textContent = `Pionier +${pioneerPts} · Sammler +${collectorPts} Pkt.`;
+    }
+
     const label = dom.btnSubmitGoose.querySelector('.btn-label');
     if (label && !dom.btnSubmitGoose.disabled) {
-      const pts = isQuote ? POINTS.QUOTE_DISCOVER : POINTS.PLAIN_DISCOVER;
-      label.textContent = `Gans speichern (+${pts} Pkt.)`;
+      label.textContent = `Als Pionier speichern (+${pioneerPts} Pkt.)`;
     }
   }
 
@@ -1386,11 +1381,36 @@
       return;
     }
 
+    if (state.nearbyGeese.length > 0 && !dom.confirmNotDuplicate.checked) {
+      dom.nearbyConfirmLabel.classList.add('is-invalid');
+      showToast(
+        'Im Umkreis von 100 m existiert bereits eine Gans. Bitte prüfe die Warnung oben oder bestätige, dass es eine neue Gans ist.',
+        'warning',
+        5500
+      );
+      dom.nearbyWarningBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     const selectedType =
       dom.formNewGoose.querySelector('input[name="gooseType"]:checked')?.value || 'plain';
     const hasQuote = selectedType === 'quote';
     const quoteText = dom.newGooseQuote.value.trim();
     const title = dom.newGooseTitle.value.trim();
+    const gooseCount = Math.min(GOOSE_COUNT_MAX, Math.max(GOOSE_COUNT_MIN, Number(state.newGooseCount) || 1));
+
+    const yearRaw = dom.newGooseYear.value.trim();
+    let graffitiYear = null;
+    if (yearRaw !== '') {
+      const parsedYear = Number(yearRaw);
+      const maxValidYear = new Date().getFullYear() + 1;
+      if (!Number.isInteger(parsedYear) || parsedYear < 1980 || parsedYear > maxValidYear) {
+        showToast(`Bitte gib ein gültiges Jahr zwischen 1980 und ${maxValidYear} ein (oder lasse das Feld leer).`, 'error');
+        dom.newGooseYear.focus();
+        return;
+      }
+      graffitiYear = parsedYear;
+    }
 
     if (hasQuote && !quoteText) {
       showToast('Bitte gib den Spruch auf dem Graffiti ein.', 'error');
@@ -1401,48 +1421,31 @@
     setButtonLoading(dom.btnSubmitGoose, true, 'Lade hoch & speichere…');
 
     try {
-      let inserted = null;
-
-      if (state.isDemoMode) {
-        const photoDataUrl = await blobToDataUrl(state.newGoosePhoto.blob);
-        const store = loadLocalStore();
-        const newGoose = {
-          id: `local-g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          discovered_by: state.user.id,
-          lat: state.newGooseCoords.lat,
-          lng: state.newGooseCoords.lng,
-          has_quote: hasQuote,
-          quote_text: hasQuote ? quoteText : null,
-          title: title || null,
-          description: null,
-          photo_url: photoDataUrl,
-          created_at: new Date().toISOString(),
-        };
-        store.geese.unshift(newGoose);
-        saveLocalStore(store);
-        inserted = { id: newGoose.id, lat: newGoose.lat, lng: newGoose.lng };
-      } else {
-        const photoUrl = await uploadPhotoToSupabase(state.newGoosePhoto.blob, 'goose');
-
-        const payload = {
-          discovered_by: state.user.id,
-          lat: state.newGooseCoords.lat,
-          lng: state.newGooseCoords.lng,
-          has_quote: hasQuote,
-          quote_text: hasQuote ? quoteText : null,
-          title: title || null,
-          photo_url: photoUrl,
-        };
-
-        const { data, error } = await state.supabase
-          .from('geese')
-          .insert(payload)
-          .select('id, lat, lng')
-          .single();
-
-        if (error) throw error;
-        inserted = data;
+      if (!state.profile) {
+        await syncCurrentUserProfile();
       }
+
+      const photoUrl = await uploadPhotoToSupabase(state.newGoosePhoto.blob, 'goose');
+
+      const payload = {
+        discovered_by: state.user.id,
+        lat: state.newGooseCoords.lat,
+        lng: state.newGooseCoords.lng,
+        has_quote: hasQuote,
+        quote_text: hasQuote ? quoteText : null,
+        goose_count: gooseCount,
+        graffiti_year: graffitiYear,
+        title: title || null,
+        photo_url: photoUrl,
+      };
+
+      const { data: inserted, error } = await state.supabase
+        .from('geese')
+        .insert(payload)
+        .select('id, lat, lng')
+        .single();
+
+      if (error) throw error;
 
       closeModal(dom.modalNewGoose);
       await loadAllData(false);
@@ -1453,8 +1456,8 @@
         });
       }
 
-      const earned = hasQuote ? POINTS.QUOTE_DISCOVER : POINTS.PLAIN_DISCOVER;
-      showToast(`Neue Gans eingetragen! +${earned} Punkte für dich.`, 'success');
+      const earned = calcGoosePoints({ has_quote: hasQuote, goose_count: gooseCount }, 'pioneer');
+      showToast(`Du bist Pionier dieser Gans! +${earned} Punkte für dich.`, 'success');
     } catch (err) {
       console.error('Upload/Speichern fehlgeschlagen:', err);
       showToast(translateSupabaseError(err), 'error');
@@ -1479,12 +1482,22 @@
 
   function populateDetailModal(goose) {
     const isQuote = Boolean(goose.has_quote);
-    const checkinPts = isQuote ? POINTS.QUOTE_CHECKIN : POINTS.PLAIN_CHECKIN;
-    const discoverPts = isQuote ? POINTS.QUOTE_DISCOVER : POINTS.PLAIN_DISCOVER;
+    const count = Math.max(1, Number(goose.goose_count) || 1);
+    const pioneerPts = calcGoosePoints(goose, 'pioneer');
+    const collectorPts = calcGoosePoints(goose, 'collector');
 
     dom.detailTypeBadge.className = `badge ${isQuote ? 'badge-quote' : 'badge-plain'}`;
     dom.detailTypeBadge.textContent = isQuote ? 'Mit Spruch' : 'Ohne Spruch';
-    dom.detailPointsBadge.textContent = `Entdecker ${discoverPts} · Check-in ${checkinPts} Pkt.`;
+    dom.detailCountBadge.textContent = count === 1 ? '1 Gans' : `${count} Gänse`;
+
+    if (goose.graffiti_year) {
+      dom.detailYearBadge.textContent = `Jahr ${goose.graffiti_year}`;
+      dom.detailYearBadge.classList.remove('hidden');
+    } else {
+      dom.detailYearBadge.classList.add('hidden');
+    }
+
+    dom.detailPointsBadge.textContent = `Pionier ${pioneerPts} · Sammler ${collectorPts} Pkt.`;
 
     if (goose.photo_url) {
       dom.detailPhoto.src = goose.photo_url;
@@ -1504,6 +1517,7 @@
     dom.detailTitle.textContent =
       goose.title || (isQuote ? 'Spruch-Gans' : 'Gänse-Graffiti');
     dom.detailDiscoverer.textContent = `@${getUsername(goose.discovered_by)}`;
+    dom.detailGraffitiYear.textContent = goose.graffiti_year ? String(goose.graffiti_year) : '–';
     dom.detailDate.textContent = formatDateDe(goose.created_at);
     dom.detailMapsLink.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(
       goose.lat
@@ -1511,21 +1525,21 @@
       goose.lat
     )}/${encodeURIComponent(goose.lng)}`;
 
-    const gooseSightings = state.sightings.filter(
-      (s) => s.goose_id === goose.id && s.user_id !== goose.discovered_by
+    const gooseCheckins = state.checkins.filter(
+      (c) => c.goose_id === goose.id && c.user_id !== goose.discovered_by
     );
     dom.detailSightingsCount.textContent =
-      gooseSightings.length === 1 ? '1 Check-in' : `${gooseSightings.length} Check-ins`;
+      gooseCheckins.length === 1 ? '1 Sammler' : `${gooseCheckins.length} Sammler`;
 
-    if (gooseSightings.length === 0) {
+    if (gooseCheckins.length === 0) {
       dom.detailSightingsList.innerHTML =
-        '<span class="muted">Noch keine weiteren Check-ins – sei der Erste!</span>';
+        '<span class="muted">Noch keine weiteren Sammler – sei der Erste!</span>';
     } else {
-      dom.detailSightingsList.innerHTML = gooseSightings
+      dom.detailSightingsList.innerHTML = gooseCheckins
         .map(
-          (s) =>
-            `<span class="sighting-chip">@${escapeHtml(getUsername(s.user_id))} · ${escapeHtml(
-              formatDateDe(s.created_at)
+          (c) =>
+            `<span class="sighting-chip">@${escapeHtml(getUsername(c.user_id))} · ${escapeHtml(
+              formatDateDe(c.created_at)
             )}</span>`
         )
         .join('');
@@ -1535,17 +1549,17 @@
     const userId = state.user?.id || null;
     const isDiscoverer = Boolean(userId && goose.discovered_by === userId);
     const hasCheckedIn = Boolean(
-      userId && gooseSightings.some((s) => s.user_id === userId)
+      userId && gooseCheckins.some((c) => c.user_id === userId)
     );
 
     if (isDiscoverer) {
       dom.detailCheckinArea.classList.add('hidden');
-      dom.detailCollectedBadge.textContent = `⭐ Von dir entdeckt (+${discoverPts} Pkt.)`;
+      dom.detailCollectedBadge.textContent = `⭐ Du bist Pionier (+${pioneerPts} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.remove('hidden');
     } else if (hasCheckedIn) {
       dom.detailCheckinArea.classList.add('hidden');
-      dom.detailCollectedBadge.textContent = `✓ Bereits in deiner Sammlung (+${checkinPts} Pkt.)`;
+      dom.detailCollectedBadge.textContent = `✓ Als Sammler eingetragen (+${collectorPts} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.add('hidden');
     } else {
@@ -1554,7 +1568,7 @@
       dom.detailOwnerActions.classList.add('hidden');
       const btnLabel = dom.btnCheckin.querySelector('.btn-label');
       if (btnLabel) {
-        btnLabel.textContent = `In Sammlung hinzufügen (+${checkinPts} Pkt.)`;
+        btnLabel.textContent = `Als Sammler hinzufügen (+${collectorPts} Pkt.)`;
       }
     }
   }
@@ -1605,51 +1619,28 @@
     setButtonLoading(dom.btnCheckin, true, 'Speichere Check-in…');
 
     try {
-      if (state.isDemoMode) {
-        if (goose.discovered_by === state.user.id) {
-          throw new Error('Deine eigene Entdeckung ist bereits in deiner Sammlung.');
-        }
-        const store = loadLocalStore();
-        const duplicate = store.sightings.some(
-          (s) => s.goose_id === goose.id && s.user_id === state.user.id
-        );
-        if (duplicate) {
-          throw new Error('Diese Gans ist bereits in deiner Sammlung!');
-        }
-
-        let photoDataUrl = null;
-        if (state.checkinPhoto?.blob) {
-          photoDataUrl = await blobToDataUrl(state.checkinPhoto.blob);
-        }
-
-        store.sightings.unshift({
-          id: `local-s-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          goose_id: goose.id,
-          user_id: state.user.id,
-          photo_url: photoDataUrl,
-          created_at: new Date().toISOString(),
-        });
-        saveLocalStore(store);
-      } else {
-        let photoUrl = null;
-        if (state.checkinPhoto?.blob) {
-          photoUrl = await uploadPhotoToSupabase(state.checkinPhoto.blob, 'checkin');
-        }
-
-        const { error } = await state.supabase.from('sightings').insert({
-          goose_id: goose.id,
-          user_id: state.user.id,
-          photo_url: photoUrl,
-        });
-
-        if (error) throw error;
+      if (!state.profile) {
+        await syncCurrentUserProfile();
       }
+
+      let photoUrl = null;
+      if (state.checkinPhoto?.blob) {
+        photoUrl = await uploadPhotoToSupabase(state.checkinPhoto.blob, 'checkin');
+      }
+
+      const { error } = await state.supabase.from('checkins').insert({
+        goose_id: goose.id,
+        user_id: state.user.id,
+        photo_url: photoUrl,
+      });
+
+      if (error) throw error;
 
       clearCheckinPhoto();
       await loadAllData(false);
 
-      const pts = goose.has_quote ? POINTS.QUOTE_CHECKIN : POINTS.PLAIN_CHECKIN;
-      showToast(`Zur Sammlung hinzugefügt! +${pts} Punkte.`, 'success');
+      const pts = calcGoosePoints(goose, 'collector');
+      showToast(`Als Sammler hinzugefügt! +${pts} Punkte.`, 'success');
     } catch (err) {
       showToast(translateSupabaseError(err), 'error');
     } finally {
@@ -1669,19 +1660,18 @@
 
     dom.btnDeleteGoose.disabled = true;
     try {
-      if (state.isDemoMode) {
-        const store = loadLocalStore();
-        store.geese = store.geese.filter((g) => !(g.id === goose.id && g.discovered_by === state.user.id));
-        store.sightings = store.sightings.filter((s) => s.goose_id !== goose.id);
-        saveLocalStore(store);
-      } else {
-        const { error } = await state.supabase
-          .from('geese')
-          .delete()
-          .eq('id', goose.id)
-          .eq('discovered_by', state.user.id);
+      const { error } = await state.supabase
+        .from('geese')
+        .delete()
+        .eq('id', goose.id)
+        .eq('discovered_by', state.user.id);
 
-        if (error) throw error;
+      if (error) throw error;
+
+      // Best-effort Bereinigung des Fotos im Storage-Bucket
+      const storagePath = extractStoragePathFromPublicUrl(goose.photo_url);
+      if (storagePath) {
+        state.supabase.storage.from(SUPABASE_CONFIG.bucket).remove([storagePath]).catch(() => undefined);
       }
 
       closeModal(dom.modalDetail);
@@ -1726,25 +1716,21 @@
       entry.totalGeeseCount += 1;
       if (goose.has_quote) {
         entry.quoteGeeseCount += 1;
-        entry.totalPoints += POINTS.QUOTE_DISCOVER;
-      } else {
-        entry.totalPoints += POINTS.PLAIN_DISCOVER;
       }
+      entry.totalPoints += calcGoosePoints(goose, 'pioneer');
     });
 
-    state.sightings.forEach((sighting) => {
-      const goose = geeseById.get(sighting.goose_id);
-      if (!goose || goose.discovered_by === sighting.user_id) return;
+    state.checkins.forEach((checkin) => {
+      const goose = geeseById.get(checkin.goose_id);
+      if (!goose || goose.discovered_by === checkin.user_id) return;
 
-      const entry = ensureUser(sighting.user_id);
+      const entry = ensureUser(checkin.user_id);
       entry.checkinCount += 1;
       entry.totalGeeseCount += 1;
       if (goose.has_quote) {
         entry.quoteGeeseCount += 1;
-        entry.totalPoints += POINTS.QUOTE_CHECKIN;
-      } else {
-        entry.totalPoints += POINTS.PLAIN_CHECKIN;
       }
+      entry.totalPoints += calcGoosePoints(goose, 'collector');
     });
 
     return Array.from(statsByUser.values()).sort((a, b) => {
@@ -1772,7 +1758,7 @@
       dom.myRankBanner.innerHTML = `
         <div>
           <strong>Dein Rang: #${myIndex + 1}</strong>
-          <div class="muted">${me.discoveredCount} entdeckt · ${me.quoteGeeseCount} Spruch-Gänse · ${me.checkinCount} Check-ins</div>
+          <div class="muted">${me.discoveredCount} Pionier · ${me.quoteGeeseCount} Spruch-Gänse · ${me.checkinCount} Sammler</div>
         </div>
         <div class="lb-points">
           <span class="lb-points-value">${me.totalPoints}</span>
@@ -1803,9 +1789,9 @@
             <div class="lb-user">
               <div class="lb-username">@${escapeHtml(row.username)}${isMe ? ' (Du)' : ''}</div>
               <div class="lb-breakdown">
-                <span>🔍 ${row.discoveredCount} entdeckt</span>
+                <span>⭐ ${row.discoveredCount} Pionier</span>
                 <span>✨ ${row.quoteGeeseCount} mit Spruch</span>
-                <span>✓ ${row.checkinCount} Check-ins</span>
+                <span>✓ ${row.checkinCount} Sammler</span>
               </div>
             </div>
             <div class="lb-points">
@@ -1853,16 +1839,16 @@
     state.geese.forEach((goose) => {
       if (goose.discovered_by === state.user.id) {
         collectedIds.add(goose.id);
-        myItems.push({ goose, role: 'Entdeckt', pts: goose.has_quote ? 4 : 2 });
+        myItems.push({ goose, role: 'Pionier', pts: calcGoosePoints(goose, 'pioneer') });
       }
     });
 
-    state.sightings.forEach((s) => {
-      if (s.user_id === state.user.id && !collectedIds.has(s.goose_id)) {
-        const goose = state.geese.find((g) => g.id === s.goose_id);
+    state.checkins.forEach((c) => {
+      if (c.user_id === state.user.id && !collectedIds.has(c.goose_id)) {
+        const goose = state.geese.find((g) => g.id === c.goose_id);
         if (goose) {
           collectedIds.add(goose.id);
-          myItems.push({ goose, role: 'Check-in', pts: goose.has_quote ? 2 : 1 });
+          myItems.push({ goose, role: 'Sammler', pts: calcGoosePoints(goose, 'collector') });
         }
       }
     });
@@ -1887,6 +1873,13 @@
         const label = goose.quote_text
           ? `„${goose.quote_text}“`
           : goose.title || (goose.has_quote ? 'Spruch-Gans' : 'Gänse-Graffiti');
+        const count = Math.max(1, Number(goose.goose_count) || 1);
+        const extras = [
+          count > 1 ? `${count} Gänse` : null,
+          goose.graffiti_year ? `Jahr ${goose.graffiti_year}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
         return `
           <button type="button" class="collection-item" data-open-goose="${escapeHtml(goose.id)}">
@@ -1895,8 +1888,7 @@
               <div class="collection-title">${escapeHtml(label)}</div>
               <div class="collection-meta">
                 <span>${role} · +${pts} Pkt.</span>
-                <span>·</span>
-                <span>${goose.has_quote ? 'Mit Spruch' : 'Ohne Spruch'}</span>
+                ${extras ? `<span>·</span><span>${escapeHtml(extras)}</span>` : ''}
               </div>
             </div>
           </button>
@@ -1969,12 +1961,6 @@
       }
     });
 
-    // Demo Banner schließen
-    dom.btnDismissDemo.addEventListener('click', () => {
-      dom.demoBanner.classList.add('hidden');
-      document.getElementById('app').classList.remove('has-demo-banner');
-    });
-
     // Filter Chips
     dom.filterChips.forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -2000,9 +1986,9 @@
 
     dom.btnRefresh.addEventListener('click', async () => {
       dom.btnRefresh.classList.add('is-spinning');
-      await loadAllData(false);
+      const ok = await loadAllData(false);
       dom.btnRefresh.classList.remove('is-spinning');
-      showToast('Karte & Rangliste aktualisiert.', 'info', 2200);
+      if (ok) showToast('Karte & Rangliste aktualisiert.', 'info', 2200);
     });
 
     dom.btnNewGooseGps.addEventListener('click', handleNewGooseViaLiveGps);
@@ -2011,6 +1997,12 @@
     dom.formNewGoose.addEventListener('submit', handleNewGooseSubmit);
     dom.formNewGoose.querySelectorAll('input[name="gooseType"]').forEach((radio) => {
       radio.addEventListener('change', syncGooseTypeUI);
+    });
+
+    dom.confirmNotDuplicate.addEventListener('change', () => {
+      if (dom.confirmNotDuplicate.checked) {
+        dom.nearbyConfirmLabel.classList.remove('is-invalid');
+      }
     });
 
     dom.newGoosePhoto.addEventListener('change', handleNewGoosePhotoChange);
@@ -2109,6 +2101,7 @@
   }
 
   async function bootstrap() {
+    initGooseCountWheel();
     bindEvents();
     initMap();
     initSupabase();
@@ -2122,8 +2115,6 @@
       } catch (err) {
         console.warn('Session konnte nicht geladen werden:', err);
       }
-    } else if (state.isDemoMode) {
-      restoreLocalSession();
     }
 
     await loadAllData(true);

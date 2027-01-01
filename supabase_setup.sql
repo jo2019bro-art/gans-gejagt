@@ -1,7 +1,13 @@
 -- ============================================================================
--- gans-gejagt.fun – Supabase SQL Schema, Trigger, View & RLS Policies
+-- gans-gejagt.fun – Komplettes Supabase Setup-Skript
 -- ============================================================================
--- Im Supabase Dashboard unter "SQL Editor" komplett ausfuehren.
+-- Im Supabase Dashboard unter "SQL Editor" komplett einfuegen und ausfuehren.
+-- Erstellt:
+--   1. Tabellen: public.profiles, public.geese, public.checkins
+--   2. Trigger:  public.handle_new_user (legt Profil bei Registrierung an)
+--   3. View:     public.leaderboard (Pionier 10 / Sammler 1 x Anzahl x Spruch)
+--   4. RLS:      Oeffentlich lesbar, Schreiben/Uploads nur fuer eigene Eintraege
+--   5. Storage:  Bucket "goose-photos" + Storage-RLS-Policies
 -- ============================================================================
 
 -- 1. Extensions
@@ -9,7 +15,8 @@ create extension if not exists pgcrypto;
 
 -- 2. Tabellen
 -- ----------------------------------------------------------------------------
--- Profiles (verknuepft mit auth.users)
+
+-- Profiles (1:1 verknuepft mit auth.users)
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username text not null unique
@@ -17,7 +24,7 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
--- Geese (entdeckte Gaense-Graffitis)
+-- Geese (entdeckte Gaense-Graffitis – Pionier)
 create table if not exists public.geese (
   id uuid primary key default gen_random_uuid(),
   discovered_by uuid not null references public.profiles (id) on delete cascade,
@@ -27,6 +34,10 @@ create table if not exists public.geese (
     constraint lng_range check (lng between -180 and 180),
   has_quote boolean not null default false,
   quote_text text,
+  goose_count integer not null default 1
+    constraint goose_count_range check (goose_count between 1 and 50),
+  graffiti_year integer
+    constraint graffiti_year_range check (graffiti_year is null or graffiti_year between 1980 and 2100),
   title text,
   description text,
   photo_url text not null
@@ -34,22 +45,27 @@ create table if not exists public.geese (
   created_at timestamptz not null default now()
 );
 
+-- Idempotente Spalten-Absicherung fuer bestehende Installationen
+alter table public.geese
+  add column if not exists goose_count integer not null default 1,
+  add column if not exists graffiti_year integer;
+
 create index if not exists idx_geese_discovered_by on public.geese (discovered_by);
 create index if not exists idx_geese_has_quote on public.geese (has_quote);
 create index if not exists idx_geese_created_at on public.geese (created_at desc);
 
--- Sightings (Check-ins / Sammlung anderer Nutzer fuer bestehende Gaense)
-create table if not exists public.sightings (
+-- Checkins (Sammler-Funde auf bestehende Gaense, pro User & Gans max. 1x)
+create table if not exists public.checkins (
   id uuid primary key default gen_random_uuid(),
   goose_id uuid not null references public.geese (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
   photo_url text,
   created_at timestamptz not null default now(),
-  constraint sightings_goose_user_unique unique (goose_id, user_id)
+  constraint checkins_goose_user_unique unique (goose_id, user_id)
 );
 
-create index if not exists idx_sightings_goose_id on public.sightings (goose_id);
-create index if not exists idx_sightings_user_id on public.sightings (user_id);
+create index if not exists idx_checkins_goose_id on public.checkins (goose_id);
+create index if not exists idx_checkins_user_id on public.checkins (user_id);
 
 -- 3. Automatische Profil-Erstellung bei Registrierung (auth.users Trigger)
 -- ----------------------------------------------------------------------------
@@ -81,44 +97,54 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- 4. Leaderboard-View (oeffentlich lesbar)
--- Punkte:
---   Ohne Spruch: Entdecker 2 Pkt. / Check-in 1 Pkt.
---   Mit Spruch:  Entdecker 4 Pkt. / Check-in 2 Pkt.
+-- Punkteformel (x Anzahl Gaense auf dem Foto):
+--   Ohne Spruch (x1): Pionier 10 * n Pkt. / Sammler 1 * n Pkt.
+--   Mit Spruch  (x2): Pionier 20 * n Pkt. / Sammler 2 * n Pkt.
 -- ----------------------------------------------------------------------------
 create or replace view public.leaderboard
 with (security_invoker = true) as
-with discovery_stats as (
+with pioneer_stats as (
   select
     g.discovered_by as user_id,
-    count(*)::int as discovered_count,
-    count(*) filter (where g.has_quote)::int as discovered_quote_count,
-    coalesce(sum(case when g.has_quote then 4 else 2 end), 0)::int as discovery_points
+    count(*)::int as pioneer_count,
+    count(*) filter (where g.has_quote)::int as pioneer_quote_count,
+    coalesce(
+      sum(
+        10 * greatest(coalesce(g.goose_count, 1), 1) * (case when g.has_quote then 2 else 1 end)
+      ),
+      0
+    )::int as pioneer_points
   from public.geese g
   group by g.discovered_by
 ),
-checkin_stats as (
+collector_stats as (
   select
-    s.user_id,
+    c.user_id,
     count(*)::int as checkin_count,
     count(*) filter (where g.has_quote)::int as checkin_quote_count,
-    coalesce(sum(case when g.has_quote then 2 else 1 end), 0)::int as checkin_points
-  from public.sightings s
-  join public.geese g on g.id = s.goose_id
-  where g.discovered_by <> s.user_id
-  group by s.user_id
+    coalesce(
+      sum(
+        1 * greatest(coalesce(g.goose_count, 1), 1) * (case when g.has_quote then 2 else 1 end)
+      ),
+      0
+    )::int as collector_points
+  from public.checkins c
+  join public.geese g on g.id = c.goose_id
+  where g.discovered_by <> c.user_id
+  group by c.user_id
 )
 select
   p.id as user_id,
   p.username,
-  (coalesce(d.discovery_points, 0) + coalesce(c.checkin_points, 0))::int as total_points,
-  coalesce(d.discovered_count, 0)::int as discovered_count,
-  coalesce(c.checkin_count, 0)::int as checkin_count,
-  (coalesce(d.discovered_quote_count, 0) + coalesce(c.checkin_quote_count, 0))::int as quote_geese_count,
-  (coalesce(d.discovered_count, 0) + coalesce(c.checkin_count, 0))::int as total_geese_count
+  (coalesce(ps.pioneer_points, 0) + coalesce(cs.collector_points, 0))::int as total_points,
+  coalesce(ps.pioneer_count, 0)::int as pioneer_count,
+  coalesce(cs.checkin_count, 0)::int as checkin_count,
+  (coalesce(ps.pioneer_quote_count, 0) + coalesce(cs.checkin_quote_count, 0))::int as quote_geese_count,
+  (coalesce(ps.pioneer_count, 0) + coalesce(cs.checkin_count, 0))::int as total_geese_count
 from public.profiles p
-left join discovery_stats d on d.user_id = p.id
-left join checkin_stats c on c.user_id = p.id
-order by total_points desc, discovered_count desc, quote_geese_count desc, p.username asc;
+left join pioneer_stats ps on ps.user_id = p.id
+left join collector_stats cs on cs.user_id = p.id
+order by total_points desc, pioneer_count desc, quote_geese_count desc, p.username asc;
 
 grant select on public.leaderboard to anon, authenticated;
 
@@ -126,9 +152,9 @@ grant select on public.leaderboard to anon, authenticated;
 -- ----------------------------------------------------------------------------
 alter table public.profiles enable row level security;
 alter table public.geese enable row level security;
-alter table public.sightings enable row level security;
+alter table public.checkins enable row level security;
 
--- PROFILES Policies
+-- PROFILES: jeder darf lesen, eingeloggte User nur eigenes Profil erstellen/bearbeiten
 drop policy if exists "Profiles sind oeffentlich lesbar" on public.profiles;
 create policy "Profiles sind oeffentlich lesbar"
   on public.profiles
@@ -151,7 +177,7 @@ create policy "Eigenes Profil bearbeiten"
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
--- GEESE Policies (Karte oeffentlich lesbar, Uploads nur eingeloggt)
+-- GEESE: jeder darf lesen, nur eingeloggte User duerfen eigene Gaense anlegen/aendern/loeschen
 drop policy if exists "Geese sind oeffentlich lesbar" on public.geese;
 create policy "Geese sind oeffentlich lesbar"
   on public.geese
@@ -166,32 +192,32 @@ create policy "Eingeloggte Nutzer duerfen Gaense melden"
   to authenticated
   with check (auth.uid() = discovered_by);
 
-drop policy if exists "Entdecker duerfen eigene Gaense bearbeiten" on public.geese;
-create policy "Entdecker duerfen eigene Gaense bearbeiten"
+drop policy if exists "Pioniere duerfen eigene Gaense bearbeiten" on public.geese;
+create policy "Pioniere duerfen eigene Gaense bearbeiten"
   on public.geese
   for update
   to authenticated
   using (auth.uid() = discovered_by)
   with check (auth.uid() = discovered_by);
 
-drop policy if exists "Entdecker duerfen eigene Gaense loeschen" on public.geese;
-create policy "Entdecker duerfen eigene Gaense loeschen"
+drop policy if exists "Pioniere duerfen eigene Gaense loeschen" on public.geese;
+create policy "Pioniere duerfen eigene Gaense loeschen"
   on public.geese
   for delete
   to authenticated
   using (auth.uid() = discovered_by);
 
--- SIGHTINGS Policies (oeffentlich lesbar, Check-ins nur eingeloggt & nicht fuer eigene Entdeckungen)
-drop policy if exists "Sightings sind oeffentlich lesbar" on public.sightings;
-create policy "Sightings sind oeffentlich lesbar"
-  on public.sightings
+-- CHECKINS: jeder darf lesen, nur eingeloggte User duerfen eigene Check-ins anlegen (nicht fuer eigene Pionier-Gaense)
+drop policy if exists "Checkins sind oeffentlich lesbar" on public.checkins;
+create policy "Checkins sind oeffentlich lesbar"
+  on public.checkins
   for select
   to anon, authenticated
   using (true);
 
-drop policy if exists "Eingeloggte Nutzer duerfen Check-ins erstellen" on public.sightings;
+drop policy if exists "Eingeloggte Nutzer duerfen Check-ins erstellen" on public.checkins;
 create policy "Eingeloggte Nutzer duerfen Check-ins erstellen"
-  on public.sightings
+  on public.checkins
   for insert
   to authenticated
   with check (
@@ -204,14 +230,14 @@ create policy "Eingeloggte Nutzer duerfen Check-ins erstellen"
     )
   );
 
-drop policy if exists "Nutzer duerfen eigene Check-ins loeschen" on public.sightings;
+drop policy if exists "Nutzer duerfen eigene Check-ins loeschen" on public.checkins;
 create policy "Nutzer duerfen eigene Check-ins loeschen"
-  on public.sightings
+  on public.checkins
   for delete
   to authenticated
   using (auth.uid() = user_id);
 
--- 6. Storage Bucket "goose-photos" + Storage RLS Policies
+-- 6. Storage Bucket "goose-photos" + Storage-RLS-Policies
 -- ----------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -234,14 +260,28 @@ create policy "Gaense-Fotos oeffentlich lesbar"
   to anon, authenticated
   using (bucket_id = 'goose-photos');
 
-drop policy if exists "Eingeloggte Nutzer duerfen Gaense-Fotos hochladen" on storage.objects;
-create policy "Eingeloggte Nutzer duerfen Gaense-Fotos hochladen"
+drop policy if exists "Eingeloggte Nutzer duerfen eigene Gaense-Fotos hochladen" on storage.objects;
+create policy "Eingeloggte Nutzer duerfen eigene Gaense-Fotos hochladen"
   on storage.objects
   for insert
   to authenticated
   with check (
     bucket_id = 'goose-photos'
-    and auth.uid() is not null
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Nutzer duerfen eigene Gaense-Fotos aktualisieren" on storage.objects;
+create policy "Nutzer duerfen eigene Gaense-Fotos aktualisieren"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'goose-photos'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'goose-photos'
+    and (storage.foldername(name))[1] = auth.uid()::text
   );
 
 drop policy if exists "Nutzer duerfen eigene Gaense-Fotos loeschen" on storage.objects;
@@ -251,5 +291,5 @@ create policy "Nutzer duerfen eigene Gaense-Fotos loeschen"
   to authenticated
   using (
     bucket_id = 'goose-photos'
-    and auth.uid() = owner
+    and (storage.foldername(name))[1] = auth.uid()::text
   );

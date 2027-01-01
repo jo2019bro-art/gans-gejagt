@@ -66,14 +66,6 @@
         </button>
       </div>
 
-      <!-- Config Preview Banner (nur sichtbar wenn Platzhalter-Keys aktiv) -->
-      <div id="demo-banner" class="demo-banner hidden" role="status">
-        <span class="demo-banner-text">
-          <strong>Lokaler Testmodus:</strong> Accounts &amp; Funde werden im Browser gespeichert (Supabase-Keys noch Platzhalter in <code>app.js</code>).
-        </span>
-        <button id="btn-dismiss-demo" type="button" class="demo-banner-close" aria-label="Hinweis schließen">&times;</button>
-      </div>
-
       <!-- Pin Mode Helper Banner -->
       <div id="pin-mode-banner" class="pin-mode-banner hidden" role="status">
         <span>📍 Tippe auf die Karte, um den Gänse-Standort zu setzen</span>
@@ -90,10 +82,10 @@
         <!-- Map Legend Pill -->
         <div class="map-legend" aria-label="Legende">
           <span class="legend-item">
-            <span class="legend-dot dot-plain"></span>Ohne Spruch (2/1)
+            <span class="legend-dot dot-plain"></span>Ohne Spruch (10/1 · ×n)
           </span>
           <span class="legend-item">
-            <span class="legend-dot dot-quote"></span>Mit Spruch (4/2)
+            <span class="legend-dot dot-quote"></span>Mit Spruch (20/2 · ×n)
           </span>
         </div>
 
@@ -170,15 +162,16 @@
 
           <!-- Points Rules Info -->
           <div class="rules-card">
-            <h3>Punkte-System</h3>
+            <h3>Punkte-System (× Anzahl Gänse)</h3>
             <div class="rules-row">
-              <span class="badge badge-plain">Ohne Spruch</span>
-              <span>Entdecker <strong>2 Pkt.</strong> · Check-in <strong>1 Pkt.</strong></span>
+              <span class="badge badge-plain">Ohne Spruch (×1)</span>
+              <span>Pionier <strong>10 Pkt.</strong> · Sammler <strong>1 Pkt.</strong></span>
             </div>
             <div class="rules-row">
-              <span class="badge badge-quote">Mit Spruch</span>
-              <span>Entdecker <strong>4 Pkt.</strong> · Check-in <strong>2 Pkt.</strong></span>
+              <span class="badge badge-quote">Mit Spruch (×2)</span>
+              <span>Pionier <strong>20 Pkt.</strong> · Sammler <strong>2 Pkt.</strong></span>
             </div>
+            <p class="rules-footnote">Mehrere Gänse auf einem Foto vervielfachen die Punkte (z. B. 3 Gänse = 3× Punkte).</p>
           </div>
         </div>
       </section>
@@ -216,7 +209,7 @@
               </div>
               <div class="stat-card">
                 <span class="stat-value" id="my-stat-discovered">0</span>
-                <span class="stat-label">Entdeckt</span>
+                <span class="stat-label">Pionier</span>
               </div>
               <div class="stat-card stat-card-quote">
                 <span class="stat-value" id="my-stat-quotes">0</span>
@@ -224,7 +217,7 @@
               </div>
               <div class="stat-card">
                 <span class="stat-value" id="my-stat-checkins">0</span>
-                <span class="stat-label">Check-ins</span>
+                <span class="stat-label">Sammler</span>
               </div>
             </div>
 
@@ -292,6 +285,19 @@
           </div>
         </div>
 
+        <!-- 100m Umkreis-Warnung vor Duplikaten -->
+        <div id="nearby-warning-box" class="nearby-warning hidden" role="alert">
+          <div class="nearby-warning-head">
+            <strong>⚠️ Gans im Umkreis von 100 m gefunden</strong>
+            <span>Ist das vielleicht schon eine bestehende Gans?</span>
+          </div>
+          <div id="nearby-warning-list" class="nearby-warning-list"></div>
+          <label id="nearby-confirm-label" class="nearby-confirm-check">
+            <input type="checkbox" id="confirm-not-duplicate" />
+            <span>Nein, das ist eine andere / noch nicht gemeldete Gans</span>
+          </label>
+        </div>
+
         <!-- Foto Upload (Pflichtfeld; Kamera & Galerie erlaubt – bewusst OHNE capture="environment") -->
         <div class="form-group">
           <label for="new-goose-photo" class="form-label">Foto * (Pflichtfeld · Kamera oder Galerie)</label>
@@ -334,7 +340,7 @@
                 <div class="type-pin-preview pin-preview-plain"></div>
                 <div class="type-card-text">
                   <strong>Ohne Spruch</strong>
-                  <span>Entdecker 2 Pkt. · Check-in 1 Pkt.</span>
+                  <span>Pionier 10 · Sammler 1 (×n)</span>
                 </div>
               </div>
             </label>
@@ -344,12 +350,29 @@
               <div class="type-card type-card-quote">
                 <div class="type-pin-preview pin-preview-quote"></div>
                 <div class="type-card-text">
-                  <strong>Mit Spruch</strong>
-                  <span>Entdecker 4 Pkt. · Check-in 2 Pkt.</span>
+                  <strong>Mit Spruch (×2)</strong>
+                  <span>Pionier 20 · Sammler 2 (×n)</span>
                 </div>
               </div>
             </label>
           </div>
+        </div>
+
+        <!-- Anzahl Gänse auf dem Foto (Scrollrad-Picker, Standard 1) -->
+        <div class="form-group">
+          <div class="form-label-row">
+            <label for="goose-count-wheel" class="form-label">Anzahl Gänse auf dem Foto</label>
+            <span id="goose-count-points-hint" class="count-points-pill">Pionier +10 · Sammler +1 Pkt.</span>
+          </div>
+          <div class="wheel-picker-wrap">
+            <button type="button" id="btn-count-dec" class="wheel-step-btn" aria-label="Anzahl verringern">−</button>
+            <div class="wheel-drum">
+              <div class="wheel-highlight" aria-hidden="true"></div>
+              <div id="goose-count-wheel" class="wheel-scroll" tabindex="0" role="spinbutton" aria-label="Anzahl Gänse auf dem Foto" aria-valuemin="1" aria-valuemax="20" aria-valuenow="1"></div>
+            </div>
+            <button type="button" id="btn-count-inc" class="wheel-step-btn" aria-label="Anzahl erhöhen">+</button>
+          </div>
+          <small class="wheel-hint">Per Scrollrad, Wischen oder +/− wählbar (Standard: 1)</small>
         </div>
 
         <!-- Spruch-Text (nur bei "Mit Spruch") -->
@@ -364,21 +387,36 @@
           />
         </div>
 
-        <!-- Titel / Hinweis -->
-        <div class="form-group">
-          <label for="new-goose-title" class="form-label">Fundort / Kurzbeschreibung (optional)</label>
-          <input
-            type="text"
-            id="new-goose-title"
-            class="form-input"
-            maxlength="100"
-            placeholder="z. B. Stromkasten am Europaplatz"
-          />
+        <!-- Jahr auf dem Graffiti & Fundort -->
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="new-goose-year" class="form-label">Jahr am Graffiti (opt.)</label>
+            <input
+              type="number"
+              id="new-goose-year"
+              class="form-input"
+              min="1980"
+              max="2035"
+              inputmode="numeric"
+              placeholder="z. B. 2024"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="new-goose-title" class="form-label">Fundort-Hinweis (opt.)</label>
+            <input
+              type="text"
+              id="new-goose-title"
+              class="form-input"
+              maxlength="100"
+              placeholder="z. B. Europaplatz"
+            />
+          </div>
         </div>
 
         <button type="submit" id="btn-submit-goose" class="btn btn-primary btn-full btn-lg">
           <span class="btn-spinner hidden" aria-hidden="true"></span>
-          <span class="btn-label">Gans speichern (+2 Pkt.)</span>
+          <span class="btn-label">Als Pionier speichern (+10 Pkt.)</span>
         </button>
       </form>
     </div>
@@ -391,7 +429,9 @@
       <div class="sheet-header">
         <div class="detail-header-badges">
           <span id="detail-type-badge" class="badge badge-plain">Ohne Spruch</span>
-          <span id="detail-points-badge" class="badge badge-soft">Check-in +1 Pkt.</span>
+          <span id="detail-count-badge" class="badge badge-soft">1 Gans</span>
+          <span id="detail-year-badge" class="badge badge-year hidden">Jahr 2024</span>
+          <span id="detail-points-badge" class="badge badge-soft">Pionier 10 · Sammler 1</span>
         </div>
         <button type="button" class="icon-close" data-close-modal="modal-goose-detail" aria-label="Schließen">&times;</button>
       </div>
@@ -405,13 +445,17 @@
 
         <h2 id="detail-title" class="detail-title">Gänse-Graffiti</h2>
 
-        <div class="detail-meta-list">
+        <div class="detail-meta-list detail-meta-grid-2">
           <div class="detail-meta-item">
-            <span class="muted">Entdeckt von</span>
+            <span class="muted">Pionier</span>
             <strong id="detail-discoverer">@unbekannt</strong>
           </div>
           <div class="detail-meta-item">
-            <span class="muted">Datum</span>
+            <span class="muted">Graffiti-Jahr</span>
+            <strong id="detail-graffiti-year">–</strong>
+          </div>
+          <div class="detail-meta-item">
+            <span class="muted">Gemeldet am</span>
             <span id="detail-date">–</span>
           </div>
           <div class="detail-meta-item">
@@ -445,8 +489,8 @@
         <!-- Sammler / Sightings -->
         <div class="detail-sightings">
           <div class="detail-sightings-head">
-            <h3>Gesammelt von</h3>
-            <span id="detail-sightings-count" class="muted">0 Check-ins</span>
+            <h3>Sammler</h3>
+            <span id="detail-sightings-count" class="muted">0 Sammler</span>
           </div>
           <div id="detail-sightings-list" class="sightings-chips"></div>
         </div>
