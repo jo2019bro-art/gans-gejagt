@@ -16,8 +16,13 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username text not null unique
     constraint username_length check (char_length(trim(username)) between 2 and 32),
+  full_name text
+    constraint full_name_length check (full_name is null or char_length(trim(full_name)) between 3 and 80),
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles
+  add column if not exists full_name text;
 
 -- Geese (entdeckte Gaense-Graffitis – Pionier)
 create table if not exists public.geese (
@@ -96,15 +101,19 @@ set search_path = public
 as $$
 declare
   v_username text;
+  v_full_name text;
 begin
   v_username := nullif(trim(coalesce(new.raw_user_meta_data ->> 'username', '')), '');
   if v_username is null then
     v_username := split_part(coalesce(new.email, 'jaeger'), '@', 1) || '_' || left(new.id::text, 4);
   end if;
 
-  insert into public.profiles (id, username)
-  values (new.id, left(v_username, 32))
-  on conflict (id) do nothing;
+  v_full_name := nullif(trim(coalesce(new.raw_user_meta_data ->> 'full_name', '')), '');
+
+  insert into public.profiles (id, username, full_name)
+  values (new.id, left(v_username, 32), left(v_full_name, 80))
+  on conflict (id) do update
+  set full_name = coalesce(excluded.full_name, public.profiles.full_name);
 
   return new;
 end;

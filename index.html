@@ -685,6 +685,21 @@
           </div>
 
           <div class="form-group">
+            <label for="signup-full-name" class="form-label">Klarname (Vor- &amp; Nachname) *</label>
+            <input
+              type="text"
+              id="signup-full-name"
+              name="name"
+              class="form-input"
+              autocomplete="name"
+              minlength="3"
+              maxlength="80"
+              required
+              placeholder="z. B. Max Mustermann"
+            />
+          </div>
+
+          <div class="form-group">
             <label for="signup-email" class="form-label">E-Mail (Login) *</label>
             <input
               type="email"
@@ -803,6 +818,33 @@
           <button type="submit" id="btn-submit-update-password" class="btn btn-primary btn-full btn-lg">
             <span class="btn-spinner hidden" aria-hidden="true"></span>
             <span class="btn-label">Neues Passwort speichern</span>
+          </button>
+        </form>
+
+        <!-- FORM 5: KLARNAME NACHTRAGEN (BESTEHENDE KONTEN OHNE KLARNAME) -->
+        <form id="form-complete-profile" class="hidden" method="post" action="#complete-profile" novalidate>
+          <p class="auth-mode-hint">
+            Bitte hinterlege einmalig deinen vollständigen Klarnamen (Vor- und Nachname). Auf der Karte und in der Rangliste bleibt weiterhin nur dein Anzeigename sichtbar.
+          </p>
+
+          <div class="form-group">
+            <label for="complete-full-name" class="form-label">Klarname (Vor- &amp; Nachname) *</label>
+            <input
+              type="text"
+              id="complete-full-name"
+              name="name"
+              class="form-input"
+              autocomplete="name"
+              minlength="3"
+              maxlength="80"
+              required
+              placeholder="z. B. Max Mustermann"
+            />
+          </div>
+
+          <button type="submit" id="btn-submit-complete-profile" class="btn btn-primary btn-full btn-lg">
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+            <span class="btn-label">Klarname speichern</span>
           </button>
         </form>
       </div>

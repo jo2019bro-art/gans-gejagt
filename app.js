@@ -254,6 +254,7 @@
     btnForgotPassword: document.getElementById('btn-forgot-password'),
     formSignup: document.getElementById('form-signup'),
     signupUsername: document.getElementById('signup-username'),
+    signupFullName: document.getElementById('signup-full-name'),
     signupEmail: document.getElementById('signup-email'),
     signupPassword: document.getElementById('signup-password'),
     btnSubmitSignup: document.getElementById('btn-submit-signup'),
@@ -266,6 +267,9 @@
     updatePasswordNew: document.getElementById('update-password-new'),
     updatePasswordConfirm: document.getElementById('update-password-confirm'),
     btnSubmitUpdatePassword: document.getElementById('btn-submit-update-password'),
+    formCompleteProfile: document.getElementById('form-complete-profile'),
+    completeFullName: document.getElementById('complete-full-name'),
+    btnSubmitCompleteProfile: document.getElementById('btn-submit-complete-profile'),
 
     // Modal: Galerie & Anleitung
     modalGallery: document.getElementById('modal-gallery'),
@@ -414,21 +418,54 @@
     return decodeURIComponent(publicUrl.slice(idx + marker.length));
   }
 
+  function isValidFullName(value) {
+    const trimmed = String(value || '').trim().replace(/\s+/g, ' ');
+    const parts = trimmed.split(' ').filter((p) => p.length >= 2);
+    return trimmed.length >= 3 && trimmed.length <= 80 && parts.length >= 2;
+  }
+
+  function ensureFullNameCompleted() {
+    if (!state.user || !state.profile) return true;
+    const currentFullName = (
+      state.profile.full_name ||
+      state.user.user_metadata?.full_name ||
+      ''
+    ).trim();
+    if (isValidFullName(currentFullName)) return true;
+
+    if (dom.modalAuth.classList.contains('hidden') || state.authMode !== 'complete-profile') {
+      openAuthModal('complete-profile');
+    }
+    return false;
+  }
+
   async function syncCurrentUserProfile() {
     if (!state.supabase || !state.user) {
       state.profile = null;
       return;
     }
 
-    const { data, error } = await state.supabase
+    let { data, error } = await state.supabase
       .from('profiles')
-      .select('id, username')
+      .select('id, username, full_name')
       .eq('id', state.user.id)
       .maybeSingle();
 
+    if (error && (error.code === '42703' || String(error.message).includes('full_name'))) {
+      const fallbackRes = await state.supabase
+        .from('profiles')
+        .select('id, username')
+        .eq('id', state.user.id)
+        .maybeSingle();
+      data = fallbackRes.data
+        ? { ...fallbackRes.data, full_name: state.user.user_metadata?.full_name || null }
+        : null;
+      error = fallbackRes.error;
+    }
+
     if (!error && data) {
       state.profile = data;
-      state.profilesById.set(data.id, data);
+      state.profilesById.set(data.id, { id: data.id, username: data.username });
       return;
     }
 
@@ -436,18 +473,26 @@
     const fallbackUsername =
       (state.user.user_metadata?.username || '').trim() ||
       `${(state.user.email || 'jaeger').split('@')[0]}_${state.user.id.slice(0, 4)}`;
+    const fallbackFullName = (state.user.user_metadata?.full_name || '').trim() || null;
 
     const { data: created, error: insertError } = await state.supabase
       .from('profiles')
-      .upsert({ id: state.user.id, username: fallbackUsername.slice(0, 32) }, { onConflict: 'id' })
-      .select('id, username')
+      .upsert(
+        { id: state.user.id, username: fallbackUsername.slice(0, 32), full_name: fallbackFullName },
+        { onConflict: 'id' }
+      )
+      .select('id, username, full_name')
       .single();
 
     if (!insertError && created) {
       state.profile = created;
-      state.profilesById.set(created.id, created);
+      state.profilesById.set(created.id, { id: created.id, username: created.username });
     } else {
-      state.profile = { id: state.user.id, username: fallbackUsername };
+      state.profile = {
+        id: state.user.id,
+        username: fallbackUsername,
+        full_name: fallbackFullName,
+      };
     }
   }
 
@@ -455,6 +500,10 @@
     if (!state.user) {
       showToast(`Bitte melde dich an, um ${actionDescription}.`, 'info');
       openAuthModal('login');
+      return false;
+    }
+    if (!ensureFullNameCompleted()) {
+      showToast('Bitte gib zuerst noch deinen Klarnamen an.', 'warning');
       return false;
     }
     return true;
@@ -465,6 +514,7 @@
     dom.formSignup.reset();
     dom.formReset.reset();
     dom.formUpdatePassword.reset();
+    dom.formCompleteProfile.reset();
     setAuthMode(mode);
     openModal(dom.modalAuth);
   }
@@ -475,20 +525,23 @@
     const isSignup = mode === 'signup';
     const isReset = mode === 'reset';
     const isUpdatePassword = mode === 'update-password';
+    const isCompleteProfile = mode === 'complete-profile';
 
     const titles = {
       login: 'Anmelden',
       signup: 'Registrieren',
       reset: 'Passwort zurücksetzen',
       'update-password': 'Neues Passwort festlegen',
+      'complete-profile': 'Klarname erforderlich',
     };
 
     dom.modalAuthTitle.textContent = titles[mode] || 'Anmelden';
-    dom.authTabsWrap.classList.toggle('hidden', isReset || isUpdatePassword);
+    dom.authTabsWrap.classList.toggle('hidden', isReset || isUpdatePassword || isCompleteProfile);
     dom.formLogin.classList.toggle('hidden', !isLogin);
     dom.formSignup.classList.toggle('hidden', !isSignup);
     dom.formReset.classList.toggle('hidden', !isReset);
     dom.formUpdatePassword.classList.toggle('hidden', !isUpdatePassword);
+    dom.formCompleteProfile.classList.toggle('hidden', !isCompleteProfile);
 
     if (isUpdatePassword && dom.updatePasswordEmail) {
       dom.updatePasswordEmail.value = state.user?.email || '';
@@ -547,6 +600,7 @@
       await loadAllData(false);
       closeModal(dom.modalAuth);
       showToast(`Willkommen zurück, @${name}!`, 'success');
+      ensureFullNameCompleted();
     } catch (err) {
       showToast(translateSupabaseError(err), 'error');
     } finally {
@@ -558,11 +612,17 @@
     event.preventDefault();
 
     const username = dom.signupUsername.value.trim();
+    const fullName = dom.signupFullName.value.trim().replace(/\s+/g, ' ');
     const email = dom.signupEmail.value.trim();
     const password = dom.signupPassword.value;
 
     if (username.length < 2 || username.length > 32) {
       showToast('Bitte wähle einen Anzeigenamen (2 bis 32 Zeichen).', 'error');
+      return;
+    }
+    if (!isValidFullName(fullName)) {
+      showToast('Bitte gib deinen vollständigen Klarnamen (Vor- und Nachname) ein.', 'error');
+      dom.signupFullName.focus();
       return;
     }
     if (!email || !email.includes('@')) {
@@ -593,7 +653,7 @@
         email,
         password,
         options: {
-          data: { username },
+          data: { username, full_name: fullName },
         },
       });
 
@@ -605,7 +665,7 @@
         state.user = data.user;
         await state.supabase
           .from('profiles')
-          .upsert({ id: data.user.id, username }, { onConflict: 'id' });
+          .upsert({ id: data.user.id, username, full_name: fullName }, { onConflict: 'id' });
         await syncCurrentUserProfile();
         await loadAllData(false);
         closeModal(dom.modalAuth);
@@ -622,6 +682,47 @@
       showToast(translateSupabaseError(err), 'error');
     } finally {
       setButtonLoading(dom.btnSubmitSignup, false);
+    }
+  }
+
+  async function handleCompleteProfileSubmit(event) {
+    event.preventDefault();
+    if (!state.user || !state.supabase) return;
+
+    const fullName = dom.completeFullName.value.trim().replace(/\s+/g, ' ');
+    if (!isValidFullName(fullName)) {
+      showToast('Bitte gib deinen vollständigen Klarnamen (Vor- und Nachname) ein.', 'error');
+      dom.completeFullName.focus();
+      return;
+    }
+
+    setButtonLoading(dom.btnSubmitCompleteProfile, true, 'Speichere…');
+
+    try {
+      const { error: metaError } = await state.supabase.auth.updateUser({
+        data: { full_name: fullName },
+      });
+      if (metaError) throw metaError;
+
+      const { error: profError } = await state.supabase
+        .from('profiles')
+        .update({ full_name: fullName })
+        .eq('id', state.user.id);
+
+      if (profError && profError.code !== '42703') {
+        throw profError;
+      }
+
+      if (state.profile) {
+        state.profile.full_name = fullName;
+      }
+      renderProfileView();
+      closeModal(dom.modalAuth);
+      showToast('Klarname gespeichert – viel Spaß auf der Jagd!', 'success');
+    } catch (err) {
+      showToast(translateSupabaseError(err), 'error');
+    } finally {
+      setButtonLoading(dom.btnSubmitCompleteProfile, false);
     }
   }
 
@@ -2528,9 +2629,12 @@
     dom.profileLoggedIn.classList.remove('hidden');
 
     const username = state.profile?.username || getUsername(state.user.id);
+    const fullName = (state.profile?.full_name || state.user.user_metadata?.full_name || '').trim();
     dom.profileAvatar.textContent = username.slice(0, 1).toUpperCase();
     dom.profileUsername.textContent = `@${username}`;
-    dom.profileEmail.textContent = state.user.email || '';
+    dom.profileEmail.textContent = fullName
+      ? `${fullName} · ${state.user.email || ''}`
+      : state.user.email || '';
 
     const rows = computeLeaderboardRows();
     const myStats = rows.find((r) => r.userId === state.user.id) || {
@@ -2841,6 +2945,7 @@
     dom.formSignup.addEventListener('submit', handleSignupSubmit);
     dom.formReset.addEventListener('submit', handleResetSubmit);
     dom.formUpdatePassword.addEventListener('submit', handleUpdatePasswordSubmit);
+    dom.formCompleteProfile.addEventListener('submit', handleCompleteProfileSubmit);
 
     // Modals schließen (Buttons, Backdrop, Escape)
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -2908,6 +3013,9 @@
     }
 
     await loadAllData(true);
+    if (state.user) {
+      ensureFullNameCompleted();
+    }
     startLocationWatch();
 
     // iOS Standalone PWA: Leaflet-Groesse nach Launch-Animation & Orientierungswechsel sauber nachziehen

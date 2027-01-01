@@ -99,13 +99,13 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 ## 6. Supabase, Auth & Sicherheit
 - **Backend:** Live Supabase-Projekt (`https://xhbrcjoejtmzgtnfgidi.supabase.co`), kein `localStorage`-Fallback im Produktivbetrieb.
 - **Storage Bucket:** `goose-photos` (öffentlich lesbar, Upload/Löschen nur eingeloggt im eigenen Ordner `<user_id>/...`).
-- **Auth:** Echte Supabase-Authentifizierung mit **E-Mail + Passwort + Username** (`profiles`-Verknüpfung inkl. `handle_new_user`-Trigger).
+- **Auth:** Echte Supabase-Authentifizierung mit **E-Mail + Passwort + Anzeigename (Username) + Klarname (Vor- & Nachname, Pflichtfeld)** (`profiles`-Verknüpfung inkl. `handle_new_user`-Trigger). Der Klarname wird nur im eigenen Konto & in Supabase gespeichert, öffentlich sichtbar bleibt der Anzeigename (`@username`).
 - **Berechtigungen (RLS verbindlich aktiviert):**
   - `profiles`, `geese`, `checkins`, `photo_votes` & `leaderboard`-View: **öffentlich lesbar** (`anon`, `authenticated`).
   - Neue Gänse melden, Check-ins erstellen, Foto-Votes abgeben & Foto-Uploads: **nur eingeloggt** (`authenticated`, nur eigene Einträge/Fotos).
   - Löschen/Bearbeiten nur für eigene Einträge (`auth.uid()`).
 - **Datenbank-Schema (`supabase_setup.sql`):**
-  - `profiles` (`id`, `username` unique)
+  - `profiles` (`id`, `username` unique, `full_name`)
   - `geese` (inkl. `has_quote`, `goose_count`, `graffiti_year`, `transport_mode`, `photo_url NOT NULL`)
   - `checkins` (inkl. `transport_mode`, `UNIQUE(goose_id, user_id)` und RLS-Prüfung, dass `discovered_by <> auth.uid()`)
   - `photo_votes` (`goose_id`, `photo_key`, `user_id`, `vote` in `(-1, 1)`, `UNIQUE(photo_key, user_id)`)
