@@ -2393,6 +2393,15 @@ button {
   grid-template-columns: repeat(2, 1fr);
 }
 
+.detail-meta-item.is-full-span {
+  grid-column: 1 / -1;
+}
+
+.detail-move-tile {
+  border-color: var(--champagne);
+  background: var(--champagne-soft);
+}
+
 .detail-meta-item {
   padding: 8px 9px;
   background: var(--cream-card);
@@ -2514,10 +2523,7 @@ button {
   padding-top: 10px;
   border-top: 1px solid var(--brg-border);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 /* Auth Tabs */

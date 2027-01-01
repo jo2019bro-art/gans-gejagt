@@ -224,8 +224,10 @@
     detailTitle: document.getElementById('detail-title'),
     detailDiscoverer: document.getElementById('detail-discoverer'),
     detailGraffitiYear: document.getElementById('detail-graffiti-year'),
+    detailDateTile: document.getElementById('detail-date-tile'),
     detailDate: document.getElementById('detail-date'),
     btnShowOnMap: document.getElementById('btn-show-on-map'),
+    detailMoveTile: document.getElementById('detail-move-tile'),
     detailCheckinArea: document.getElementById('detail-checkin-area'),
     checkinPhoto: document.getElementById('checkin-photo'),
     checkinPhotoPreviewWrap: document.getElementById('checkin-photo-preview-wrap'),
@@ -2087,6 +2089,8 @@
       dom.detailCollectedBadge.textContent = `⭐ Du bist Pionier (+${pioneerPts} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.remove('hidden');
+      dom.detailMoveTile.classList.remove('hidden');
+      dom.detailDateTile.classList.add('is-full-span');
     } else if (myCheckin) {
       const myEarned = calcFindPoints({
         gooseCount: count,
@@ -2103,10 +2107,14 @@
         : `✓ Als Sammler eingetragen (+${myEarned} Pkt.)`;
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.add('hidden');
+      dom.detailMoveTile.classList.add('hidden');
+      dom.detailDateTile.classList.remove('is-full-span');
     } else {
       dom.detailCheckinArea.classList.remove('hidden');
       dom.detailCollectedBadge.classList.add('hidden');
       dom.detailOwnerActions.classList.add('hidden');
+      dom.detailMoveTile.classList.add('hidden');
+      dom.detailDateTile.classList.remove('is-full-span');
       updateCheckinButtonPoints(goose);
     }
   }
