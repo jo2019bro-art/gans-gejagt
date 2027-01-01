@@ -50,7 +50,7 @@
   --shadow-md: 0 8px 24px rgba(11, 60, 38, 0.18);
   --shadow-lg: 0 18px 40px rgba(7, 39, 25, 0.28);
 
-  --nav-height: 64px;
+  --nav-height: 54px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
 }
@@ -73,6 +73,8 @@ body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 14.5px;
   line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: manipulation;
@@ -84,7 +86,7 @@ body {
   justify-content: center;
 }
 
-@media (min-width: 460px) {
+@media (min-width: 560px) and (hover: hover) and (pointer: fine) {
   html,
   body {
     background: radial-gradient(circle at top center, #0e3322 0%, var(--brg-outer) 100%);
@@ -131,7 +133,7 @@ button {
   background: var(--brg);
 }
 
-@media (min-width: 460px) {
+@media (min-width: 560px) and (hover: hover) and (pointer: fine) {
   .app-shell {
     position: relative;
     inset: auto;
@@ -175,7 +177,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + var(--safe-top)) 14px 10px;
+  padding: calc(6px + var(--safe-top)) 14px 8px;
   background: var(--brg);
   border-bottom: 1.5px solid rgba(212, 175, 55, 0.45);
   box-shadow: var(--shadow-sm);
@@ -434,7 +436,7 @@ button {
   -webkit-overflow-scrolling: touch;
   background: var(--cream);
   color: var(--text);
-  padding: calc(70px + var(--safe-top)) 14px calc(var(--nav-height) + var(--safe-bottom) + 24px);
+  padding: calc(62px + var(--safe-top)) 14px calc(var(--nav-height) + var(--safe-bottom) + 24px);
 }
 
 .app-shell.has-demo-banner .scroll-view {
@@ -645,18 +647,18 @@ button {
 .map-legend {
   position: absolute;
   left: 10px;
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 74px);
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 66px);
   z-index: 500;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 7px 10px;
+  gap: 4px;
+  padding: 6px 9px;
   background: var(--brg-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(212, 175, 55, 0.45);
-  border-radius: 12px;
-  font-size: 0.69rem;
+  border-radius: 11px;
+  font-size: 0.67rem;
   font-weight: 600;
   color: var(--text-on-dark);
   box-shadow: var(--shadow-sm);
@@ -689,7 +691,7 @@ button {
 .map-controls {
   position: absolute;
   right: 10px;
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 78px);
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 66px);
   z-index: 500;
   display: flex;
   flex-direction: column;
@@ -697,8 +699,8 @@ button {
 }
 
 .map-fab {
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 13px;
   background: var(--cream);
   border: 1.5px solid var(--brg);

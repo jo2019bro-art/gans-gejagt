@@ -2212,6 +2212,17 @@
 
     await loadAllData(true);
     startLocationWatch();
+
+    // iOS Standalone PWA: Leaflet-Groesse nach Launch-Animation & Orientierungswechsel sauber nachziehen
+    const syncMapSize = () => {
+      if (state.map && state.activeView === 'map') {
+        state.map.invalidateSize({ animate: false });
+      }
+    };
+    window.addEventListener('resize', syncMapSize);
+    window.addEventListener('orientationchange', () => window.setTimeout(syncMapSize, 250));
+    window.addEventListener('pageshow', () => window.setTimeout(syncMapSize, 150));
+    window.setTimeout(syncMapSize, 350);
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);
