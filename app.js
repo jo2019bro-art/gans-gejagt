@@ -92,9 +92,14 @@
     userMarker: null,
     userAccuracyCircle: null,
     tempPinMarker: null,
+    focusRingMarker: null,
+    focusRingTimer: null,
     liveLocation: null, // { lat, lng, accuracy }
     geoWatchId: null,
     isPinMode: false,
+    movingGooseId: null,
+    movePinMarker: null,
+    movePinCoords: null, // { lat, lng }
 
     // Neue Gans Formular
     newGooseCoords: null, // { lat, lng, source }
@@ -117,6 +122,10 @@
     toastContainer: document.getElementById('toast-container'),
     pinModeBanner: document.getElementById('pin-mode-banner'),
     btnCancelPinMode: document.getElementById('btn-cancel-pin-mode'),
+    movePinBanner: document.getElementById('move-pin-banner'),
+    movePinCoords: document.getElementById('move-pin-coords'),
+    btnSaveMovePin: document.getElementById('btn-save-move-pin'),
+    btnCancelMovePin: document.getElementById('btn-cancel-move-pin'),
 
     // Header & Filter
     btnHeaderAuth: document.getElementById('btn-header-auth'),
@@ -216,7 +225,7 @@
     detailDiscoverer: document.getElementById('detail-discoverer'),
     detailGraffitiYear: document.getElementById('detail-graffiti-year'),
     detailDate: document.getElementById('detail-date'),
-    detailMapsLink: document.getElementById('detail-maps-link'),
+    btnShowOnMap: document.getElementById('btn-show-on-map'),
     detailCheckinArea: document.getElementById('detail-checkin-area'),
     checkinPhoto: document.getElementById('checkin-photo'),
     checkinPhotoPreviewWrap: document.getElementById('checkin-photo-preview-wrap'),
@@ -228,6 +237,7 @@
     detailSightingsCount: document.getElementById('detail-sightings-count'),
     detailSightingsList: document.getElementById('detail-sightings-list'),
     detailOwnerActions: document.getElementById('detail-owner-actions'),
+    btnMoveGoose: document.getElementById('btn-move-goose'),
     btnDeleteGoose: document.getElementById('btn-delete-goose'),
 
     // Modal: Auth (getrennte Formulare fuer iOS Keychain / AutoFill)
@@ -952,9 +962,13 @@
 
     state.markersLayer = L.layerGroup().addTo(state.map);
 
-    // Klick auf Karte: Im Pin-Modus sofort Formular öffnen, sonst Popup-Angebot
+    // Klick auf Karte: Move-Pin-Modus, Pin-Modus oder Popup-Angebot
     state.map.on('click', (event) => {
       const { lat, lng } = event.latlng;
+      if (state.movingGooseId) {
+        updateMovePinPosition(lat, lng);
+        return;
+      }
       if (state.isPinMode) {
         setPinMode(false);
         openNewGooseModal({ lat, lng, source: 'Manueller Pin' });
@@ -1150,6 +1164,161 @@
     if (state.tempPinMarker && state.map) {
       state.map.removeLayer(state.tempPinMarker);
       state.tempPinMarker = null;
+    }
+  }
+
+  function highlightPinOnMap(lat, lng) {
+    if (!state.map) return;
+    if (state.focusRingTimer) {
+      window.clearTimeout(state.focusRingTimer);
+      state.focusRingTimer = null;
+    }
+    if (state.focusRingMarker) {
+      state.map.removeLayer(state.focusRingMarker);
+      state.focusRingMarker = null;
+    }
+
+    const ringIcon = L.divIcon({
+      className: 'pin-focus-ring-wrap',
+      html: '<div class="pin-focus-ring"></div>',
+      iconSize: [56, 56],
+      iconAnchor: [28, 28],
+    });
+    state.focusRingMarker = L.marker([lat, lng], {
+      icon: ringIcon,
+      interactive: false,
+      zIndexOffset: 900,
+    }).addTo(state.map);
+
+    state.focusRingTimer = window.setTimeout(() => {
+      if (state.focusRingMarker && state.map) {
+        state.map.removeLayer(state.focusRingMarker);
+        state.focusRingMarker = null;
+      }
+    }, 3600);
+  }
+
+  function focusGooseOnMap(goose) {
+    if (!goose) return;
+    closeModal(dom.modalDetail);
+
+    // Falls ein aktiver Filter die Gans ausblendet, automatisch auf "Alle" schalten
+    const hiddenByFilter =
+      (state.activeFilter === 'quote' && !goose.has_quote) ||
+      (state.activeFilter === 'plain' && goose.has_quote);
+    if (hiddenByFilter) {
+      state.activeFilter = 'all';
+      dom.filterChips.forEach((c) => {
+        const active = c.dataset.filter === 'all';
+        c.classList.toggle('is-active', active);
+        c.setAttribute('aria-selected', String(active));
+      });
+      renderMarkers();
+    }
+
+    switchView('map');
+    if (state.map) {
+      window.setTimeout(() => {
+        state.map.invalidateSize({ animate: false });
+        state.map.flyTo([goose.lat, goose.lng], 18, { duration: 0.7 });
+        highlightPinOnMap(goose.lat, goose.lng);
+      }, 80);
+    }
+  }
+
+  function startMovePinMode(goose) {
+    if (!goose || !requireLoggedIn('den Standort deiner Gans zu korrigieren')) return;
+    if (goose.discovered_by !== state.user.id) return;
+
+    cancelMovePinMode();
+    setPinMode(false);
+    closeModal(dom.modalDetail);
+    switchView('map');
+
+    state.movingGooseId = goose.id;
+    state.movePinCoords = { lat: goose.lat, lng: goose.lng };
+    dom.movePinCoords.textContent = formatCoords(goose.lat, goose.lng);
+    dom.movePinBanner.classList.remove('hidden');
+    dom.mapEl.classList.add('is-pin-mode');
+
+    const moveIcon = L.divIcon({
+      className: 'move-pin-marker-wrap',
+      html: '<div class="move-pin-handle"><span>📍</span></div>',
+      iconSize: [44, 44],
+      iconAnchor: [22, 40],
+    });
+
+    state.movePinMarker = L.marker([goose.lat, goose.lng], {
+      icon: moveIcon,
+      draggable: true,
+      zIndexOffset: 1100,
+    }).addTo(state.map);
+
+    state.movePinMarker.on('drag', (e) => {
+      const pos = e.target.getLatLng();
+      state.movePinCoords = { lat: pos.lat, lng: pos.lng };
+      dom.movePinCoords.textContent = formatCoords(pos.lat, pos.lng);
+    });
+
+    state.movePinMarker.on('dragend', (e) => {
+      const pos = e.target.getLatLng();
+      state.movePinCoords = { lat: pos.lat, lng: pos.lng };
+      dom.movePinCoords.textContent = formatCoords(pos.lat, pos.lng);
+    });
+
+    window.setTimeout(() => {
+      state.map.invalidateSize({ animate: false });
+      state.map.flyTo([goose.lat, goose.lng], Math.max(state.map.getZoom(), 18), { duration: 0.6 });
+    }, 80);
+  }
+
+  function updateMovePinPosition(lat, lng) {
+    if (!state.movingGooseId || !state.movePinMarker) return;
+    state.movePinCoords = { lat, lng };
+    state.movePinMarker.setLatLng([lat, lng]);
+    dom.movePinCoords.textContent = formatCoords(lat, lng);
+  }
+
+  function cancelMovePinMode() {
+    state.movingGooseId = null;
+    state.movePinCoords = null;
+    dom.movePinBanner.classList.add('hidden');
+    if (!state.isPinMode) {
+      dom.mapEl.classList.remove('is-pin-mode');
+    }
+    if (state.movePinMarker && state.map) {
+      state.map.removeLayer(state.movePinMarker);
+      state.movePinMarker = null;
+    }
+  }
+
+  async function saveMovedPinLocation() {
+    if (!state.movingGooseId || !state.movePinCoords) return;
+    if (!requireLoggedIn('den Standort zu speichern')) return;
+
+    const gooseId = state.movingGooseId;
+    const { lat, lng } = state.movePinCoords;
+    dom.btnSaveMovePin.disabled = true;
+    dom.btnSaveMovePin.textContent = 'Speichert…';
+
+    try {
+      const { error } = await state.supabase
+        .from('geese')
+        .update({ lat, lng })
+        .eq('id', gooseId)
+        .eq('discovered_by', state.user.id);
+
+      if (error) throw error;
+
+      cancelMovePinMode();
+      await loadAllData(false);
+      highlightPinOnMap(lat, lng);
+      showToast('Standort erfolgreich aktualisiert!', 'success');
+    } catch (err) {
+      showToast(translateSupabaseError(err), 'error');
+    } finally {
+      dom.btnSaveMovePin.disabled = false;
+      dom.btnSaveMovePin.textContent = 'Speichern';
     }
   }
 
@@ -1887,11 +2056,6 @@
     })`;
     dom.detailGraffitiYear.textContent = goose.graffiti_year ? String(goose.graffiti_year) : '–';
     dom.detailDate.textContent = formatDateDe(goose.created_at);
-    dom.detailMapsLink.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(
-      goose.lat
-    )}&mlon=${encodeURIComponent(goose.lng)}#map=17/${encodeURIComponent(
-      goose.lat
-    )}/${encodeURIComponent(goose.lng)}`;
 
     const gooseCheckins = state.checkins.filter(
       (c) => c.goose_id === goose.id && c.user_id !== goose.discovered_by
@@ -2508,6 +2672,7 @@
     dom.filterBar.classList.toggle('hidden', viewName !== 'map');
     if (viewName !== 'map') {
       setPinMode(false);
+      cancelMovePinMode();
     } else if (state.map) {
       window.setTimeout(() => state.map.invalidateSize(), 60);
     }
@@ -2550,6 +2715,8 @@
     });
 
     dom.btnCancelPinMode.addEventListener('click', () => setPinMode(false));
+    dom.btnSaveMovePin.addEventListener('click', saveMovedPinLocation);
+    dom.btnCancelMovePin.addEventListener('click', cancelMovePinMode);
 
     dom.btnRefresh.addEventListener('click', async () => {
       dom.btnRefresh.classList.add('is-spinning');
@@ -2633,6 +2800,16 @@
         const goose = state.geese.find((g) => g.id === state.selectedGooseId);
         if (goose) updateCheckinButtonPoints(goose);
       });
+    });
+
+    dom.btnShowOnMap.addEventListener('click', () => {
+      const goose = state.geese.find((g) => g.id === state.selectedGooseId);
+      if (goose) focusGooseOnMap(goose);
+    });
+
+    dom.btnMoveGoose.addEventListener('click', () => {
+      const goose = state.geese.find((g) => g.id === state.selectedGooseId);
+      if (goose) startMovePinMode(goose);
     });
 
     dom.checkinPhoto.addEventListener('change', handleCheckinPhotoChange);

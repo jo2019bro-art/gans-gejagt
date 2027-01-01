@@ -189,11 +189,19 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(6px + var(--safe-top)) 14px 8px;
-  background: var(--brg);
+  padding: calc(10px + var(--safe-top)) 12px 10px;
+  background-color: var(--brg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border-bottom: 1.5px solid rgba(212, 175, 55, 0.45);
   box-shadow: var(--shadow-sm);
   border-radius: 0;
+}
+
+@media (display-mode: standalone) {
+  .header-inner {
+    padding-top: calc(14px + var(--safe-top));
+  }
 }
 
 .brand {
@@ -237,15 +245,15 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
+  padding: 6px 10px;
   background: rgba(247, 245, 240, 0.12);
   border: 1px solid rgba(212, 175, 55, 0.55);
   border-radius: var(--radius-pill);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-on-dark);
   white-space: nowrap;
-  max-width: 155px;
+  max-width: 195px;
   overflow: hidden;
   text-overflow: ellipsis;
   transition: transform 0.15s ease, background 0.15s ease;
@@ -419,6 +427,99 @@ button {
   color: var(--cream);
   font-size: 0.74rem;
   font-weight: 600;
+}
+
+.move-pin-banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 12px 0;
+  width: calc(100% - 24px);
+  padding: 9px 11px;
+  background: var(--brg);
+  border: 1.5px solid var(--champagne);
+  border-radius: var(--radius-sm);
+  color: var(--cream);
+  box-shadow: var(--shadow-md);
+}
+
+.move-pin-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.move-pin-info strong {
+  font-size: 0.77rem;
+  color: var(--champagne);
+}
+
+.move-pin-coords {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  color: var(--silver);
+}
+
+.move-pin-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.move-pin-banner .pin-mode-cancel {
+  background: rgba(247, 245, 240, 0.14);
+  border: 1px solid rgba(192, 192, 192, 0.45);
+  padding: 6px 9px;
+}
+
+/* Focus-Ring beim "Auf Karte zeigen" & ziehbarer Korrektur-Pin */
+.pin-focus-ring-wrap,
+.move-pin-marker-wrap {
+  background: transparent;
+  border: none;
+}
+
+.pin-focus-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 3px solid var(--champagne);
+  background: rgba(212, 175, 55, 0.22);
+  animation: focusPing 1.15s ease-out infinite;
+}
+
+@keyframes focusPing {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.move-pin-handle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--champagne);
+  border: 3px solid var(--brg);
+  box-shadow: 0 0 0 4px rgba(212, 175, 55, 0.4), 0 8px 18px rgba(11, 60, 38, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.move-pin-handle span {
+  transform: rotate(45deg);
+  font-size: 1.05rem;
 }
 
 /* ==========================================================================
@@ -2317,6 +2418,8 @@ button {
   text-decoration-color: var(--champagne);
   text-underline-offset: 2px;
   font-weight: 700;
+  text-align: left;
+  padding: 0;
 }
 
 .checkin-area {
@@ -2411,7 +2514,10 @@ button {
   padding-top: 10px;
   border-top: 1px solid var(--brg-border);
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* Auth Tabs */

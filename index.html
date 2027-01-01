@@ -8,7 +8,6 @@
   <meta name="theme-color" content="#0B3C26" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Gans Gejagt" />
 
   <link rel="manifest" href="./manifest.json" />
@@ -71,6 +70,18 @@
       <div id="pin-mode-banner" class="pin-mode-banner hidden" role="status">
         <span>📍 Tippe auf die Karte, um den Gänse-Standort zu setzen</span>
         <button id="btn-cancel-pin-mode" type="button" class="pin-mode-cancel">Abbrechen</button>
+      </div>
+
+      <!-- Pin Verschieben Banner (Standort korrigieren) -->
+      <div id="move-pin-banner" class="move-pin-banner hidden" role="status">
+        <div class="move-pin-info">
+          <strong>📍 Pin verschieben (ziehen oder tippen)</strong>
+          <span id="move-pin-coords" class="move-pin-coords">50.79500, 7.21000</span>
+        </div>
+        <div class="move-pin-actions">
+          <button id="btn-save-move-pin" type="button" class="btn btn-primary btn-sm">Speichern</button>
+          <button id="btn-cancel-move-pin" type="button" class="pin-mode-cancel">Abbrechen</button>
+        </div>
       </div>
     </header>
 
@@ -519,7 +530,7 @@
           </div>
           <div class="detail-meta-item">
             <span class="muted">Standort</span>
-            <a id="detail-maps-link" href="#" target="_blank" rel="noopener noreferrer" class="maps-link">In Karte öffnen ↗</a>
+            <button type="button" id="btn-show-on-map" class="maps-link">Auf Karte zeigen →</button>
           </div>
         </div>
 
@@ -584,8 +595,11 @@
           <div id="detail-sightings-list" class="sightings-chips"></div>
         </div>
 
-        <!-- Löschen (nur für Entdecker) -->
+        <!-- Aktionen nur für den Pionier -->
         <div id="detail-owner-actions" class="owner-actions hidden">
+          <button type="button" id="btn-move-goose" class="btn btn-secondary btn-sm">
+            📍 Standort korrigieren
+          </button>
           <button type="button" id="btn-delete-goose" class="btn btn-danger-ghost btn-sm">
             Eigene Gans löschen
           </button>
