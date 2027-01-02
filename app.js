@@ -84,6 +84,8 @@
     photoVotes: [],
     activeView: 'map',
     activeFilter: 'all', // 'all' | 'quote' | 'plain'
+    geeseListFilter: 'all', // 'all' | 'quote' | 'plain'
+    geeseListSort: 'newest', // 'newest' | 'most_found' | 'most_geese'
     authMode: 'login', // 'login' | 'signup'
 
     // Leaflet
@@ -96,6 +98,8 @@
     focusRingTimer: null,
     liveLocation: null, // { lat, lng, accuracy }
     geoWatchId: null,
+    locationPermissionState: 'unknown', // 'unknown' | 'granted' | 'denied' | 'prompt'
+    locationPromptDismissedThisVisit: false,
     isPinMode: false,
     movingGooseId: null,
     movePinMarker: null,
@@ -108,8 +112,9 @@
     newGooseCount: 1,
     nearbyGeese: [], // [{ goose, distanceMeters }]
 
-    // Detail / Check-in
+    // Detail / Check-in / User Stats
     selectedGooseId: null,
+    selectedUserStatsId: null,
     checkinPhoto: null,
   };
 
@@ -139,10 +144,20 @@
     // Views & Nav
     views: {
       map: document.getElementById('view-map'),
+      geese: document.getElementById('view-geese'),
       leaderboard: document.getElementById('view-leaderboard'),
       profile: document.getElementById('view-profile'),
     },
     navItems: Array.from(document.querySelectorAll('.nav-item')),
+
+    // Alle Gänse (Liste)
+    geeseListSubtitle: document.getElementById('geese-list-subtitle'),
+    geeseListFilterChips: Array.from(document.querySelectorAll('[data-list-filter]')),
+    listCountAll: document.getElementById('list-count-all'),
+    listCountQuote: document.getElementById('list-count-quote'),
+    listCountPlain: document.getElementById('list-count-plain'),
+    geeseSortSelect: document.getElementById('geese-sort-select'),
+    geeseList: document.getElementById('geese-list'),
 
     // Map Controls
     mapEl: document.getElementById('map'),
@@ -223,9 +238,11 @@
     detailQuote: document.getElementById('detail-quote'),
     detailTitle: document.getElementById('detail-title'),
     detailDiscoverer: document.getElementById('detail-discoverer'),
+    detailFoundCount: document.getElementById('detail-found-count'),
     detailGraffitiYear: document.getElementById('detail-graffiti-year'),
     detailDateTile: document.getElementById('detail-date-tile'),
     detailDate: document.getElementById('detail-date'),
+    detailLocationTile: document.getElementById('detail-location-tile'),
     btnShowOnMap: document.getElementById('btn-show-on-map'),
     detailMoveTile: document.getElementById('detail-move-tile'),
     detailCheckinArea: document.getElementById('detail-checkin-area'),
@@ -271,11 +288,28 @@
     completeFullName: document.getElementById('complete-full-name'),
     btnSubmitCompleteProfile: document.getElementById('btn-submit-complete-profile'),
 
-    // Modal: Galerie & Anleitung
+    // Modal: Galerie, Anleitung, Jäger-Statistik & Standort-Abfrage
     modalGallery: document.getElementById('modal-gallery'),
     gallerySubtitle: document.getElementById('gallery-subtitle'),
     galleryList: document.getElementById('gallery-list'),
     modalGuide: document.getElementById('modal-guide'),
+    modalUserStats: document.getElementById('modal-user-stats'),
+    userStatsAvatar: document.getElementById('user-stats-avatar'),
+    userStatsUsername: document.getElementById('user-stats-username'),
+    userStatsFullname: document.getElementById('user-stats-fullname'),
+    userStatsRank: document.getElementById('user-stats-rank'),
+    userStatPoints: document.getElementById('user-stat-points'),
+    userStatTotal: document.getElementById('user-stat-total'),
+    userStatPioneer: document.getElementById('user-stat-pioneer'),
+    userStatCheckins: document.getElementById('user-stat-checkins'),
+    userStatQuotes: document.getElementById('user-stat-quotes'),
+    userStatStandard: document.getElementById('user-stat-standard'),
+    userStatsExtra: document.getElementById('user-stats-extra'),
+    userStatsGeeseCount: document.getElementById('user-stats-geese-count'),
+    userStatsGeeseList: document.getElementById('user-stats-geese-list'),
+    modalLocationPrompt: document.getElementById('modal-location-prompt'),
+    locationPromptStatus: document.getElementById('location-prompt-status'),
+    btnRetryLocation: document.getElementById('btn-retry-location'),
 
     // Lightbox
     modalLightbox: document.getElementById('modal-lightbox'),
@@ -379,6 +413,9 @@
     if (modalEl === dom.modalNewGoose) {
       clearTempPin();
     }
+    if (modalEl === dom.modalLocationPrompt) {
+      state.locationPromptDismissedThisVisit = true;
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -400,6 +437,7 @@
       await syncCurrentUserProfile();
       updateAuthUI();
       renderMarkers();
+      renderGeeseList();
       renderLeaderboard();
       renderProfileView();
 
@@ -465,7 +503,11 @@
 
     if (!error && data) {
       state.profile = data;
-      state.profilesById.set(data.id, { id: data.id, username: data.username });
+      state.profilesById.set(data.id, {
+        id: data.id,
+        username: data.username,
+        full_name: data.full_name || null,
+      });
       return;
     }
 
@@ -486,7 +528,11 @@
 
     if (!insertError && created) {
       state.profile = created;
-      state.profilesById.set(created.id, { id: created.id, username: created.username });
+      state.profilesById.set(created.id, {
+        id: created.id,
+        username: created.username,
+        full_name: created.full_name || null,
+      });
     } else {
       state.profile = {
         id: state.user.id,
@@ -716,6 +762,11 @@
       if (state.profile) {
         state.profile.full_name = fullName;
       }
+      const existingMapEntry = state.profilesById.get(state.user.id);
+      if (existingMapEntry) {
+        existingMapEntry.full_name = fullName;
+      }
+      renderLeaderboard();
       renderProfileView();
       closeModal(dom.modalAuth);
       showToast('Klarname gespeichert – viel Spaß auf der Jagd!', 'success');
@@ -805,6 +856,7 @@
       state.profile = null;
       updateAuthUI();
       renderMarkers();
+      renderGeeseList();
       renderLeaderboard();
       renderProfileView();
       showToast('Erfolgreich abgemeldet.', 'info');
@@ -858,7 +910,7 @@
 
     try {
       let [profilesRes, geeseRes, checkinsRes, votesRes] = await Promise.all([
-        state.supabase.from('profiles').select('id, username'),
+        state.supabase.from('profiles').select('id, username, full_name'),
         state.supabase
           .from('geese')
           .select(
@@ -874,7 +926,10 @@
           .select('id, goose_id, photo_key, user_id, vote, created_at'),
       ]);
 
-      // Sanfter Fallback, falls transport_mode-Migration in Supabase noch nicht gelaufen ist
+      // Sanfte Fallbacks, falls Spalten in Supabase noch nicht migriert sind
+      if (profilesRes.error && (profilesRes.error.code === '42703' || String(profilesRes.error.message).includes('full_name'))) {
+        profilesRes = await state.supabase.from('profiles').select('id, username');
+      }
       if (geeseRes.error && (geeseRes.error.code === '42703' || String(geeseRes.error.message).includes('transport_mode'))) {
         geeseRes = await state.supabase
           .from('geese')
@@ -909,11 +964,12 @@
 
       updateFilterCounts();
       renderMarkers();
+      renderGeeseList();
       renderLeaderboard();
       renderProfileView();
       updateAuthUI();
 
-      // Offenes Detail- oder Galerie-Modal aktualisieren, falls sichtbar
+      // Offenes Detail-, Galerie- oder User-Stats-Modal aktualisieren, falls sichtbar
       if (state.selectedGooseId) {
         const goose = state.geese.find((g) => g.id === state.selectedGooseId);
         if (!dom.modalDetail.classList.contains('hidden')) {
@@ -931,6 +987,9 @@
           }
         }
       }
+      if (state.selectedUserStatsId && !dom.modalUserStats.classList.contains('hidden')) {
+        renderUserStatsModal(state.selectedUserStatsId);
+      }
       return true;
     } catch (err) {
       console.error('Fehler beim Laden der Daten:', err);
@@ -943,6 +1002,10 @@
 
   function getUsername(userId) {
     return state.profilesById.get(userId)?.username || 'Gänse-Jäger';
+  }
+
+  function getFullName(userId) {
+    return (state.profilesById.get(userId)?.full_name || '').trim();
   }
 
   // --------------------------------------------------------------------------
@@ -1242,6 +1305,10 @@
     dom.countAll.textContent = String(total);
     dom.countQuote.textContent = String(withQuote);
     dom.countPlain.textContent = String(withoutQuote);
+
+    if (dom.listCountAll) dom.listCountAll.textContent = String(total);
+    if (dom.listCountQuote) dom.listCountQuote.textContent = String(withQuote);
+    if (dom.listCountPlain) dom.listCountPlain.textContent = String(withoutQuote);
   }
 
   function setPinMode(enabled) {
@@ -1468,24 +1535,135 @@
     dom.btnLocate.classList.add('is-active');
   }
 
+  function openLocationPromptModal(statusMessage = '') {
+    if (!dom.modalLocationPrompt) return;
+    if (statusMessage) {
+      dom.locationPromptStatus.textContent = statusMessage;
+      dom.locationPromptStatus.classList.remove('hidden');
+    } else {
+      dom.locationPromptStatus.textContent = '';
+      dom.locationPromptStatus.classList.add('hidden');
+    }
+    // Nicht über ein offenes Auth-/Klarname-Pflichtmodal legen
+    if (!dom.modalAuth.classList.contains('hidden')) return;
+    openModal(dom.modalLocationPrompt);
+  }
+
+  function stopLocationWatch() {
+    if (state.geoWatchId !== null && 'geolocation' in navigator) {
+      navigator.geolocation.clearWatch(state.geoWatchId);
+      state.geoWatchId = null;
+    }
+  }
+
   function startLocationWatch() {
     if (!('geolocation' in navigator) || state.geoWatchId !== null) return;
 
     state.geoWatchId = navigator.geolocation.watchPosition(
       (pos) => {
+        state.locationPermissionState = 'granted';
+        if (!dom.modalLocationPrompt.classList.contains('hidden')) {
+          closeModal(dom.modalLocationPrompt);
+        }
         updateUserLocationOnMap(
           pos.coords.latitude,
           pos.coords.longitude,
           pos.coords.accuracy
         );
       },
-      () => {
-        // Stiller Fehler beim passiven Watch; erst beim aktiven Klick melden
+      (err) => {
+        if (err && err.code === err.PERMISSION_DENIED) {
+          state.locationPermissionState = 'denied';
+          stopLocationWatch();
+          if (!state.locationPromptDismissedThisVisit) {
+            openLocationPromptModal();
+          }
+        }
       },
       {
         enableHighAccuracy: true,
         maximumAge: 15000,
         timeout: 15000,
+      }
+    );
+  }
+
+  async function checkLocationAccessOnAppOpen({ forcePromptIfDenied = true } = {}) {
+    if (!('geolocation' in navigator)) return;
+
+    // 1) Permissions API nutzen, sofern vom Browser unterstützt
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        state.locationPermissionState = perm.state;
+
+        perm.onchange = () => {
+          state.locationPermissionState = perm.state;
+          if (perm.state === 'granted') {
+            if (!dom.modalLocationPrompt.classList.contains('hidden')) {
+              closeModal(dom.modalLocationPrompt);
+            }
+            startLocationWatch();
+            requestFreshGps()
+              .then((loc) => {
+                if (state.map) {
+                  state.map.flyTo([loc.lat, loc.lng], Math.max(state.map.getZoom(), 15), {
+                    duration: 0.6,
+                  });
+                }
+              })
+              .catch(() => undefined);
+            showToast('Standortzugriff aktiviert!', 'success', 2800);
+          } else if (perm.state === 'denied') {
+            stopLocationWatch();
+          }
+        };
+
+        if (perm.state === 'denied') {
+          stopLocationWatch();
+          if (forcePromptIfDenied) {
+            openLocationPromptModal();
+          }
+          return;
+        }
+
+        if (perm.state === 'granted') {
+          if (!dom.modalLocationPrompt.classList.contains('hidden')) {
+            closeModal(dom.modalLocationPrompt);
+          }
+          startLocationWatch();
+          return;
+        }
+      } catch {
+        // iOS Safari / ältere Browser ohne geolocation Permissions API -> direkter GPS-Check unten
+      }
+    }
+
+    // 2) Direkter GPS-Check (triggert System-Dialog bei 'prompt' oder meldet PERMISSION_DENIED wenn blockiert)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        state.locationPermissionState = 'granted';
+        const wasPromptOpen = !dom.modalLocationPrompt.classList.contains('hidden');
+        if (wasPromptOpen) {
+          closeModal(dom.modalLocationPrompt);
+          showToast('Standortzugriff aktiviert!', 'success', 2800);
+        }
+        updateUserLocationOnMap(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        startLocationWatch();
+      },
+      (err) => {
+        if (err && err.code === err.PERMISSION_DENIED) {
+          state.locationPermissionState = 'denied';
+          stopLocationWatch();
+          if (forcePromptIfDenied) {
+            openLocationPromptModal();
+          }
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 15000,
       }
     );
   }
@@ -1499,6 +1677,7 @@
 
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          state.locationPermissionState = 'granted';
           const loc = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
@@ -1508,13 +1687,18 @@
           resolve(loc);
         },
         (err) => {
+          let error;
           if (err.code === err.PERMISSION_DENIED) {
-            reject(new Error('Standortfreigabe verweigert. Bitte GPS im Browser erlauben.'));
+            state.locationPermissionState = 'denied';
+            stopLocationWatch();
+            error = new Error('Standortfreigabe verweigert. Bitte GPS in den Einstellungen erlauben.');
+            error.isPermissionDenied = true;
           } else if (err.code === err.TIMEOUT) {
-            reject(new Error('GPS-Zeitüberschreitung – bitte erneut versuchen oder Pin manuell setzen.'));
+            error = new Error('GPS-Zeitüberschreitung – bitte erneut versuchen oder Pin manuell setzen.');
           } else {
-            reject(new Error('Standort konnte gerade nicht ermittelt werden.'));
+            error = new Error('Standort konnte gerade nicht ermittelt werden.');
           }
+          reject(error);
         },
         {
           enableHighAccuracy: true,
@@ -1523,6 +1707,34 @@
         }
       );
     });
+  }
+
+  async function handleRetryLocationClick() {
+    setButtonLoading(dom.btnRetryLocation, true, 'Prüfe Standortzugriff…');
+    dom.locationPromptStatus.classList.add('hidden');
+    try {
+      const loc = await requestFreshGps();
+      startLocationWatch();
+      closeModal(dom.modalLocationPrompt);
+      state.locationPromptDismissedThisVisit = false;
+      if (state.map) {
+        state.map.flyTo([loc.lat, loc.lng], Math.max(state.map.getZoom(), 16), {
+          duration: 0.7,
+        });
+      }
+      showToast('Standortzugriff aktiviert! Live-GPS ist jetzt aktiv.', 'success');
+    } catch (err) {
+      if (err?.isPermissionDenied) {
+        dom.locationPromptStatus.textContent =
+          'Der Standortzugriff wird von deinem Gerät weiterhin blockiert. Bitte erlaube ihn kurz über die Anleitung unten in den Einstellungen und tippe danach erneut auf diesen Button.';
+        dom.locationPromptStatus.classList.remove('hidden');
+      } else {
+        dom.locationPromptStatus.textContent = err?.message || 'Standort konnte gerade nicht ermittelt werden.';
+        dom.locationPromptStatus.classList.remove('hidden');
+      }
+    } finally {
+      setButtonLoading(dom.btnRetryLocation, false);
+    }
   }
 
   async function centerOnLiveLocation() {
@@ -1534,7 +1746,9 @@
         duration: 0.7,
       });
     } catch (err) {
-      if (state.liveLocation) {
+      if (err?.isPermissionDenied) {
+        openLocationPromptModal();
+      } else if (state.liveLocation) {
         state.map.flyTo(
           [state.liveLocation.lat, state.liveLocation.lng],
           Math.max(state.map.getZoom(), 16)
@@ -2163,6 +2377,13 @@
     const gooseCheckins = state.checkins.filter(
       (c) => c.goose_id === goose.id && c.user_id !== goose.discovered_by
     );
+    const totalFound = 1 + gooseCheckins.length;
+    if (dom.detailFoundCount) {
+      dom.detailFoundCount.textContent =
+        gooseCheckins.length === 0
+          ? '1× (nur Pionier)'
+          : `${totalFound}× (1 Pionier + ${gooseCheckins.length} Sammler)`;
+    }
     dom.detailSightingsCount.textContent =
       gooseCheckins.length === 1 ? '1 Sammler' : `${gooseCheckins.length} Sammler`;
 
@@ -2191,7 +2412,7 @@
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.remove('hidden');
       dom.detailMoveTile.classList.remove('hidden');
-      dom.detailDateTile.classList.add('is-full-span');
+      if (dom.detailLocationTile) dom.detailLocationTile.classList.remove('is-full-span');
     } else if (myCheckin) {
       const myEarned = calcFindPoints({
         gooseCount: count,
@@ -2209,13 +2430,13 @@
       dom.detailCollectedBadge.classList.remove('hidden');
       dom.detailOwnerActions.classList.add('hidden');
       dom.detailMoveTile.classList.add('hidden');
-      dom.detailDateTile.classList.remove('is-full-span');
+      if (dom.detailLocationTile) dom.detailLocationTile.classList.add('is-full-span');
     } else {
       dom.detailCheckinArea.classList.remove('hidden');
       dom.detailCollectedBadge.classList.add('hidden');
       dom.detailOwnerActions.classList.add('hidden');
       dom.detailMoveTile.classList.add('hidden');
-      dom.detailDateTile.classList.remove('is-full-span');
+      if (dom.detailLocationTile) dom.detailLocationTile.classList.add('is-full-span');
       updateCheckinButtonPoints(goose);
     }
   }
@@ -2479,8 +2700,122 @@
   }
 
   // --------------------------------------------------------------------------
-  // 12. Leaderboard & Profil-Berechnung
+  // 12. Alle Gänse (Liste), Leaderboard, Jäger-Statistik & Profil
   // --------------------------------------------------------------------------
+  function renderGeeseList() {
+    if (!dom.geeseList) return;
+
+    const totalAll = state.geese.length;
+    if (dom.geeseListSubtitle) {
+      dom.geeseListSubtitle.textContent =
+        totalAll === 1
+          ? '1 entdeckte Gans in Siegburg & Hennef'
+          : `${totalAll} entdeckte Gänse in Siegburg & Hennef`;
+    }
+
+    const filtered = state.geese.filter((goose) => {
+      if (state.geeseListFilter === 'quote') return Boolean(goose.has_quote);
+      if (state.geeseListFilter === 'plain') return !goose.has_quote;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      dom.geeseList.innerHTML =
+        totalAll === 0
+          ? '<div class="empty-state">Noch keine Gänse gemeldet. Entdecke die erste Gans auf der Karte!</div>'
+          : '<div class="empty-state">Keine Gänse für diesen Filter gefunden.</div>';
+      return;
+    }
+
+    const userId = state.user?.id || null;
+
+    const enriched = filtered.map((goose) => {
+      const collectorCount = state.checkins.filter(
+        (c) => c.goose_id === goose.id && c.user_id !== goose.discovered_by
+      ).length;
+      const foundCount = 1 + collectorCount;
+      const { photos, standardPhoto } = buildGooseGallery(goose);
+      const count = Math.max(1, Number(goose.goose_count) || 1);
+      return {
+        goose,
+        foundCount,
+        collectorCount,
+        photoCount: photos.length,
+        previewUrl: standardPhoto?.photoUrl || goose.photo_url,
+        gooseCount: count,
+        collectedByMe: isGooseCollectedByUser(goose, userId),
+      };
+    });
+
+    enriched.sort((a, b) => {
+      if (state.geeseListSort === 'most_found') {
+        if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
+      } else if (state.geeseListSort === 'most_geese') {
+        if (b.gooseCount !== a.gooseCount) return b.gooseCount - a.gooseCount;
+        if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
+      }
+      return new Date(b.goose.created_at || 0) - new Date(a.goose.created_at || 0);
+    });
+
+    dom.geeseList.innerHTML = enriched
+      .map((item) => {
+        const { goose, foundCount, photoCount, previewUrl, gooseCount, collectedByMe } = item;
+        const isQuote = Boolean(goose.has_quote);
+        const title = goose.quote_text
+          ? `„${goose.quote_text}“`
+          : goose.title || (isQuote ? 'Spruch-Gans' : 'Gänse-Graffiti');
+        const thumb = previewUrl
+          ? `<img src="${escapeHtml(previewUrl)}" alt="" class="goose-list-thumb" loading="lazy" />`
+          : `<div class="goose-list-thumb-fallback ${isQuote ? 'is-quote' : 'is-plain'}">${
+              isQuote ? '✨' : '🪿'
+            }</div>`;
+        const countOverlay =
+          gooseCount > 1 ? `<span class="goose-list-count-pill">${gooseCount}×</span>` : '';
+
+        return `
+          <button type="button" class="goose-list-card ${isQuote ? 'is-quote' : ''}" data-list-goose="${escapeHtml(
+          goose.id
+        )}">
+            <div class="goose-list-thumb-wrap">
+              ${thumb}
+              ${countOverlay}
+            </div>
+            <div class="goose-list-body">
+              <div class="goose-list-top">
+                <div class="goose-list-title">${escapeHtml(title)}</div>
+              </div>
+              <div class="goose-list-badges">
+                <span class="badge badge-xs ${isQuote ? 'badge-quote' : 'badge-plain'}">${
+          isQuote ? 'Mit Spruch' : 'Ohne Spruch'
+        }</span>
+                ${
+                  goose.graffiti_year
+                    ? `<span class="badge badge-xs badge-year">${escapeHtml(
+                        String(goose.graffiti_year)
+                      )}</span>`
+                    : ''
+                }
+                ${collectedByMe ? '<span class="badge badge-xs badge-soft">✓ Gesammelt</span>' : ''}
+              </div>
+              <div class="goose-list-stats">
+                <span><strong>${foundCount}×</strong> gefunden</span>
+                <span>🖼️ ${photoCount} ${photoCount === 1 ? 'Foto' : 'Fotos'}</span>
+                <span>⭐ @${escapeHtml(getUsername(goose.discovered_by))}</span>
+                <span>${escapeHtml(formatDateDe(goose.created_at))}</span>
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+
+    dom.geeseList.querySelectorAll('[data-list-goose]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openDetailModal(btn.dataset.listGoose);
+      });
+    });
+  }
+
   function computeLeaderboardRows() {
     const geeseById = new Map(state.geese.map((g) => [g.id, g]));
     const statsByUser = new Map();
@@ -2490,6 +2825,7 @@
         statsByUser.set(userId, {
           userId,
           username: getUsername(userId),
+          fullName: getFullName(userId),
           totalPoints: 0,
           discoveredCount: 0,
           checkinCount: 0,
@@ -2574,12 +2910,17 @@
           <div class="muted">${me.discoveredCount} Pionier · ${me.quoteGeeseCount} Spruch-Gänse · ${me.checkinCount} Sammler</div>
         </div>
         <div class="lb-points">
-          <span class="lb-points-value">${me.totalPoints}</span>
-          <span class="lb-points-label">Punkte</span>
+          <div class="lb-points-stack">
+            <span class="lb-points-value">${me.totalPoints}</span>
+            <span class="lb-points-label">Punkte</span>
+          </div>
+          <span class="lb-chevron" aria-hidden="true">›</span>
         </div>
       `;
+      dom.myRankBanner.dataset.userStats = me.userId;
       dom.myRankBanner.classList.remove('hidden');
     } else {
+      delete dom.myRankBanner.dataset.userStats;
       dom.myRankBanner.classList.add('hidden');
     }
 
@@ -2595,12 +2936,18 @@
         const rankClass = rank <= 3 ? `rank-${rank}` : '';
         const rankBadge = `#${rank}`;
         const isMe = state.user && row.userId === state.user.id;
+        const fullNameHtml = row.fullName
+          ? `<div class="lb-fullname">${escapeHtml(row.fullName)}</div>`
+          : '';
 
         return `
-          <div class="lb-row ${isMe ? 'is-me' : ''}">
+          <button type="button" class="lb-row ${isMe ? 'is-me' : ''}" data-user-stats="${escapeHtml(
+          row.userId
+        )}">
             <div class="lb-rank ${rankClass}">${rankBadge}</div>
             <div class="lb-user">
               <div class="lb-username">@${escapeHtml(row.username)}${isMe ? ' (Du)' : ''}</div>
+              ${fullNameHtml}
               <div class="lb-breakdown">
                 <span>⭐ ${row.discoveredCount} Pionier</span>
                 <span>✨ ${row.quoteGeeseCount} mit Spruch</span>
@@ -2609,13 +2956,192 @@
               </div>
             </div>
             <div class="lb-points">
-              <span class="lb-points-value">${row.totalPoints}</span>
-              <span class="lb-points-label">Pkt.</span>
+              <div class="lb-points-stack">
+                <span class="lb-points-value">${row.totalPoints}</span>
+                <span class="lb-points-label">Pkt.</span>
+              </div>
+              <span class="lb-chevron" aria-hidden="true">›</span>
             </div>
-          </div>
+          </button>
         `;
       })
       .join('');
+
+    dom.leaderboardList.querySelectorAll('[data-user-stats]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openUserStatsModal(btn.dataset.userStats);
+      });
+    });
+  }
+
+  function openUserStatsModal(userId) {
+    if (!userId) return;
+    state.selectedUserStatsId = userId;
+    renderUserStatsModal(userId);
+    openModal(dom.modalUserStats);
+  }
+
+  function renderUserStatsModal(userId) {
+    const rows = computeLeaderboardRows();
+    const rankIndex = rows.findIndex((r) => r.userId === userId);
+    const stats =
+      rankIndex >= 0
+        ? rows[rankIndex]
+        : {
+            userId,
+            username: getUsername(userId),
+            fullName: getFullName(userId),
+            totalPoints: 0,
+            discoveredCount: 0,
+            checkinCount: 0,
+            quoteGeeseCount: 0,
+            standardPhotoCount: 0,
+            totalGeeseCount: 0,
+          };
+
+    dom.userStatsAvatar.textContent = stats.username.slice(0, 1).toUpperCase();
+    dom.userStatsUsername.textContent = `@${stats.username}`;
+    if (stats.fullName) {
+      dom.userStatsFullname.textContent = stats.fullName;
+      dom.userStatsFullname.classList.remove('hidden');
+    } else {
+      dom.userStatsFullname.textContent = '';
+      dom.userStatsFullname.classList.add('hidden');
+    }
+    dom.userStatsRank.textContent = rankIndex >= 0 ? `Rang #${rankIndex + 1}` : '–';
+
+    dom.userStatPoints.textContent = String(stats.totalPoints);
+    dom.userStatTotal.textContent = String(stats.totalGeeseCount);
+    dom.userStatPioneer.textContent = String(stats.discoveredCount);
+    dom.userStatCheckins.textContent = String(stats.checkinCount);
+    dom.userStatQuotes.textContent = String(stats.quoteGeeseCount);
+    dom.userStatStandard.textContent = String(stats.standardPhotoCount);
+
+    // Fortbewegung, Fotos & erhaltene Daumen hoch zusammenstellen
+    const transportCounts = { foot: 0, bike: 0, car: 0 };
+    let uploadedPhotos = 0;
+    const ownedPhotoKeys = new Set();
+    const collectedIds = new Set();
+    const userItems = [];
+
+    state.geese.forEach((goose) => {
+      if (goose.discovered_by === userId) {
+        collectedIds.add(goose.id);
+        transportCounts[normalizeTransport(goose.transport_mode)] += 1;
+        if (goose.photo_url) {
+          uploadedPhotos += 1;
+          ownedPhotoKeys.add(`pioneer:${goose.id}`);
+        }
+        userItems.push({
+          goose,
+          role: '⭐ Pionier',
+          pts: calcFindPoints({
+            gooseCount: goose.goose_count,
+            hasQuote: goose.has_quote,
+            transportMode: goose.transport_mode,
+            isPioneer: true,
+          }),
+          foundAt: goose.created_at,
+        });
+      }
+    });
+
+    state.checkins.forEach((c) => {
+      if (c.user_id !== userId || collectedIds.has(c.goose_id)) return;
+      const goose = state.geese.find((g) => g.id === c.goose_id);
+      if (!goose || goose.discovered_by === userId) return;
+      collectedIds.add(goose.id);
+      transportCounts[normalizeTransport(c.transport_mode)] += 1;
+      if (c.photo_url) {
+        uploadedPhotos += 1;
+        ownedPhotoKeys.add(`checkin:${c.id}`);
+      }
+      const { standardPhoto } = buildGooseGallery(goose);
+      const bonus =
+        standardPhoto && !standardPhoto.isPioneer && standardPhoto.authorId === userId
+          ? POINTS.COLLECTOR_STANDARD_PHOTO_BONUS
+          : 0;
+      userItems.push({
+        goose,
+        role: bonus > 0 ? '✓ Sammler ★' : '✓ Sammler',
+        pts:
+          calcFindPoints({
+            gooseCount: goose.goose_count,
+            hasQuote: goose.has_quote,
+            transportMode: c.transport_mode,
+            isPioneer: false,
+          }) + bonus,
+        foundAt: c.created_at,
+      });
+    });
+
+    let upvotesReceived = 0;
+    state.photoVotes.forEach((v) => {
+      if (v.vote === 1 && ownedPhotoKeys.has(v.photo_key)) {
+        upvotesReceived += 1;
+      }
+    });
+
+    dom.userStatsExtra.innerHTML = [
+      `<span class="user-stats-pill">🚶 Zu Fuß: ${transportCounts.foot}</span>`,
+      `<span class="user-stats-pill">🚲 Fahrrad: ${transportCounts.bike}</span>`,
+      `<span class="user-stats-pill">🚗 Auto: ${transportCounts.car}</span>`,
+      `<span class="user-stats-pill">📷 Fotos: ${uploadedPhotos}</span>`,
+      `<span class="user-stats-pill">👍 Erhalten: ${upvotesReceived}</span>`,
+    ].join('');
+
+    userItems.sort((a, b) => new Date(b.foundAt || 0) - new Date(a.foundAt || 0));
+
+    dom.userStatsGeeseCount.textContent =
+      userItems.length === 1 ? '1 Gans' : `${userItems.length} Gänse`;
+
+    if (userItems.length === 0) {
+      dom.userStatsGeeseList.innerHTML =
+        '<div class="empty-state">Dieser Jäger hat noch keine Gänse gesammelt.</div>';
+      return;
+    }
+
+    dom.userStatsGeeseList.innerHTML = userItems
+      .map(({ goose, role, pts }) => {
+        const { standardPhoto } = buildGooseGallery(goose);
+        const previewUrl = standardPhoto?.photoUrl || goose.photo_url;
+        const thumb = previewUrl
+          ? `<img src="${escapeHtml(previewUrl)}" alt="" class="collection-thumb" loading="lazy" />`
+          : `<div class="collection-thumb-placeholder ${
+              goose.has_quote ? 'is-quote' : 'is-plain'
+            }">${goose.has_quote ? '✨' : '🪿'}</div>`;
+
+        const label = goose.quote_text
+          ? `„${goose.quote_text}“`
+          : goose.title || (goose.has_quote ? 'Spruch-Gans' : 'Gänse-Graffiti');
+        const totalFound =
+          1 +
+          state.checkins.filter((c) => c.goose_id === goose.id && c.user_id !== goose.discovered_by)
+            .length;
+
+        return `
+          <button type="button" class="collection-item" data-stats-goose="${escapeHtml(goose.id)}">
+            ${thumb}
+            <div class="collection-body">
+              <div class="collection-title">${escapeHtml(label)}</div>
+              <div class="collection-meta">
+                <span>${escapeHtml(role)} · +${pts} Pkt.</span>
+                <span>·</span>
+                <span>${totalFound}× gefunden</span>
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+
+    dom.userStatsGeeseList.querySelectorAll('[data-stats-goose]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gooseId = btn.dataset.statsGoose;
+        closeModal(dom.modalUserStats);
+        openDetailModal(gooseId);
+      });
+    });
   }
 
   function renderProfileView() {
@@ -2805,7 +3331,7 @@
       }
     });
 
-    // Filter Chips
+    // Filter Chips (Karte)
     dom.filterChips.forEach((chip) => {
       chip.addEventListener('click', () => {
         state.activeFilter = chip.dataset.filter;
@@ -2817,6 +3343,38 @@
         renderMarkers();
       });
     });
+
+    // Filter Chips & Sortierung (Reiter "Alle Gänse")
+    dom.geeseListFilterChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.geeseListFilter = chip.dataset.listFilter;
+        dom.geeseListFilterChips.forEach((c) => {
+          const active = c === chip;
+          c.classList.toggle('is-active', active);
+          c.setAttribute('aria-selected', String(active));
+        });
+        renderGeeseList();
+      });
+    });
+
+    if (dom.geeseSortSelect) {
+      dom.geeseSortSelect.addEventListener('change', () => {
+        state.geeseListSort = dom.geeseSortSelect.value || 'newest';
+        renderGeeseList();
+      });
+    }
+
+    // Eigener Rang in Rangliste -> eigene Jäger-Statistik öffnen
+    dom.myRankBanner.addEventListener('click', () => {
+      if (dom.myRankBanner.dataset.userStats) {
+        openUserStatsModal(dom.myRankBanner.dataset.userStats);
+      }
+    });
+
+    // Standort-Abfrage Modal -> Erneut anfragen / prüfen
+    if (dom.btnRetryLocation) {
+      dom.btnRetryLocation.addEventListener('click', handleRetryLocationClick);
+    }
 
     // Map Controls
     dom.btnLocate.addEventListener('click', centerOnLiveLocation);
@@ -2960,6 +3518,8 @@
       dom.modalDetail,
       dom.modalGallery,
       dom.modalGuide,
+      dom.modalUserStats,
+      dom.modalLocationPrompt,
       dom.modalAuth,
       dom.modalLightbox,
     ].forEach((backdrop) => {
@@ -2974,6 +3534,8 @@
         dom.modalLightbox,
         dom.modalGallery,
         dom.modalGuide,
+        dom.modalUserStats,
+        dom.modalLocationPrompt,
         dom.modalNewGoose,
         dom.modalDetail,
         dom.modalAuth,
@@ -3016,7 +3578,18 @@
     if (state.user) {
       ensureFullNameCompleted();
     }
-    startLocationWatch();
+    checkLocationAccessOnAppOpen({ forcePromptIfDenied: true });
+
+    // Bei jedem erneuten Öffnen / Zurückkehren in die PWA (z. B. aus iOS-Einstellungen):
+    // Standortzugriff prüfen & bei weiterhin blockiertem Zugriff erneut nachfragen
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        state.locationPromptDismissedThisVisit = false;
+        if (state.locationPermissionState === 'denied' || !state.liveLocation) {
+          checkLocationAccessOnAppOpen({ forcePromptIfDenied: true });
+        }
+      }
+    });
 
     // iOS Standalone PWA: Leaflet-Groesse nach Launch-Animation & Orientierungswechsel sauber nachziehen
     const syncMapSize = () => {
@@ -3026,7 +3599,13 @@
     };
     window.addEventListener('resize', syncMapSize);
     window.addEventListener('orientationchange', () => window.setTimeout(syncMapSize, 250));
-    window.addEventListener('pageshow', () => window.setTimeout(syncMapSize, 150));
+    window.addEventListener('pageshow', (event) => {
+      window.setTimeout(syncMapSize, 150);
+      if (event.persisted) {
+        state.locationPromptDismissedThisVisit = false;
+        checkLocationAccessOnAppOpen({ forcePromptIfDenied: true });
+      }
+    });
     window.setTimeout(syncMapSize, 350);
   }
 

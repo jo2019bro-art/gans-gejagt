@@ -231,6 +231,7 @@ collector_stats as (
 select
   p.id as user_id,
   p.username,
+  p.full_name,
   (
     coalesce(ps.pioneer_points, 0)
     + coalesce(cs.collector_points, 0)

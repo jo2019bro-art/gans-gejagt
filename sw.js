@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gans-gejagt-v14';
+const CACHE_NAME = 'gans-gejagt-v15';
 const APP_SHELL = [
   './',
   './index.html',

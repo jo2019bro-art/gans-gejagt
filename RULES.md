@@ -44,6 +44,7 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
   - **Fallback ohne CARTO-Key:** Hell entsättigte OpenStreetMap-Kacheln im Positron-Look (CSS-Filter ausschließlich auf `.leaflet-tile-pane`, sodass Pins und UI kräftig bleiben), um das CARTO-Wasserzeichen `API KEY REQUIRED` zu vermeiden.
 - **Pflicht-Kartenfunktionen:**
   - Live-Standort (blauer pulsierender Punkt + Genauigkeitskreis + Zentrieren-Button).
+  - **Standort-Abfrage bei blockiertem Zugriff:** Ist der Standortzugriff blockiert (`PERMISSION_DENIED`), erscheint bei jedem Öffnen der Webapp (und bei Rückkehr in die PWA) eine Abfrage zum erneuten Aktivieren inkl. kurzer Schritt-für-Schritt-Anleitung für iOS/Android/Desktop.
   - Filter-Chips: **Alle**, **Mit Spruch**, **Ohne Spruch** (mit Live-Zählern).
   - Legende für beide Gänse-Arten inkl. Punkte-Kurzinfo.
 
@@ -79,11 +80,13 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 - **Doppel-Check-in ausgeschlossen:**
   - Jeder Nutzer kann jede Gans maximal einmal als Sammler checken (`UNIQUE(goose_id, user_id)`).
   - Der Pionier einer Gans kann keinen zusätzlichen Sammler-Check-in auf seine eigene Entdeckung erstellen.
-- **Navigation & Anleitung:**
-  - Die 3 Tabs der Bottom-Navigation heißen: **Karte**, **Rangliste**, **Konto** (ehemals „Sammlung“).
+- **Navigation, Gänse-Liste & Anleitung:**
+  - Die 4 Tabs der Bottom-Navigation heißen: **Karte**, **Gänse**, **Rangliste**, **Konto** (ehemals „Sammlung“).
+  - Der Reiter **Gänse** listet alle bislang von allen Jägern entdeckten Gänse übersichtlich auf (mit Filter, Sortierung, Fund-Anzahl, Foto-Anzahl und Pionier); ein Klick öffnet die Detailansicht der jeweiligen Gans.
   - Im Tab **Konto** gibt es einen Button **„Anleitung“**, der alle Funktionen, Punkte-Regeln und Tipps Schritt für Schritt erklärt.
-- **Leaderboard:**
-  - Sortiert nach Gesamtpunkten (absteigend), mit Anzeige von **Punkten**, **Pionier-Funden**, **Spruch-Gänsen**, **Sammler-Funden** und **gehaltenen Standardbildern**.
+- **Leaderboard & Jäger-Statistiken:**
+  - Sortiert nach Gesamtpunkten (absteigend), mit Anzeige von **`@Username`**, darunter dem **Klarnamen**, sowie **Punkten**, **Pionier-Funden**, **Spruch-Gänsen**, **Sammler-Funden** und **gehaltenen Standardbildern**.
+  - Ein Klick auf einen User in der Rangliste öffnet dessen ausführliche **Jäger-Statistik** (Punkte, Funde, Fortbewegung, Fotos, erhaltene 👍 und Liste aller gefundenen Gänse).
 
 ---
 
@@ -99,7 +102,7 @@ Das gesamte UI (CSS, JS, HTML-Meta-Tags, `manifest.json`, Icons) folgt strikt de
 ## 6. Supabase, Auth & Sicherheit
 - **Backend:** Live Supabase-Projekt (`https://xhbrcjoejtmzgtnfgidi.supabase.co`), kein `localStorage`-Fallback im Produktivbetrieb.
 - **Storage Bucket:** `goose-photos` (öffentlich lesbar, Upload/Löschen nur eingeloggt im eigenen Ordner `<user_id>/...`).
-- **Auth:** Echte Supabase-Authentifizierung mit **E-Mail + Passwort + Anzeigename (Username) + Klarname (Vor- & Nachname, Pflichtfeld)** (`profiles`-Verknüpfung inkl. `handle_new_user`-Trigger). Der Klarname wird nur im eigenen Konto & in Supabase gespeichert, öffentlich sichtbar bleibt der Anzeigename (`@username`).
+- **Auth:** Echte Supabase-Authentifizierung mit **E-Mail + Passwort + Anzeigename (Username) + Klarname (Vor- & Nachname, Pflichtfeld)** (`profiles`-Verknüpfung inkl. `handle_new_user`-Trigger). Der Klarname wird in der Rangliste unter dem Anzeigenamen (`@username`) und in der Jäger-Statistik angezeigt.
 - **Berechtigungen (RLS verbindlich aktiviert):**
   - `profiles`, `geese`, `checkins`, `photo_votes` & `leaderboard`-View: **öffentlich lesbar** (`anon`, `authenticated`).
   - Neue Gänse melden, Check-ins erstellen, Foto-Votes abgeben & Foto-Uploads: **nur eingeloggt** (`authenticated`, nur eigene Einträge/Fotos).
